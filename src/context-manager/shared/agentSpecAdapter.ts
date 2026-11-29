@@ -24,6 +24,7 @@ export interface AgentContextBuilderConfigOverrides {
 }
 
 export interface AgentSpecPreprocessorOptions {
+  toolImageRetention?: NonNullable<AgentSpecToolOutputPolicy['imageRetention']>;
   toolHistory?: {
     strategy?: 'per-pair' | 'per-run' | 'none';
     retentionMode?: 'drop' | 'compress';
@@ -119,6 +120,9 @@ export function contextPolicyToPreprocessorOptions(
     options.toolHistory = {
       ...policy.toolHistory,
     };
+  }
+  if (policy?.toolOutput?.imageRetention) {
+    options.toolImageRetention = { ...policy.toolOutput.imageRetention };
   }
 
   return options;

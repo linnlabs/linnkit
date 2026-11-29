@@ -319,6 +319,10 @@ describe('ToolHistoryCompressorPreprocessor strategy options', () => {
         name: 'HistoryPurificationPreprocessor',
         priority: PREPROCESSOR_PRIORITY.historyPurification,
       },
+      {
+        name: 'ToolImageRetentionPreprocessor',
+        priority: PREPROCESSOR_PRIORITY.toolImageRetention,
+      },
     ]);
   });
 });

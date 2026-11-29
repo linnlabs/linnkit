@@ -428,6 +428,26 @@ tool output 的唯一尺寸治理点是执行期 `toolOutput.observationGovernan
 
 这里的“raw 工具组原样保留”指 **context build 不再二次改写已经进入历史的消息**，不是绕过执行期 output 治理。默认情况下，工具执行完成时仍会先按 `maxChars: 20_000` / `maxLines: 1_200` 裁出 preview；因此 output 没有 build 期 token 上限，只有执行期字符/行阈值。
 
+### 7.3 工具结果图片的保留窗口（toolOutput.imageRetention）
+
+文字有执行期治理，图片没有：同一 run 里连续读图（例如逐页检查渲染图）时，历史里的工具图片只增不减，最终整次请求超过 Provider 对图片数量或请求体的上限，被拒后重放同一请求也不会好。`ToolImageRetentionPreprocessor` 在每次构建请求时只附带最近的工具结果图片：
+
+- 超过 `keepLatest`（默认 24）后，从最早的工具结果开始移出图片，按 `removalStep`（默认 8）向上取整成块移出，请求里始终保留 17–24 张；新图每多 8 张，移出边界才前进一次，请求前缀不会每次都变，前缀缓存只在边界前进时失效；
+- 被移出的结果保留原有 observation，末尾追加一句英文说明和文件名，提示模型需要时再取一次；
+- `user_input` 图片、最后一条 assistant 之后刚返回的整批工具图片不移出（新结果本身超过窗口时整批保留，由 route preflight 判断能否发送）；
+- 只改发给模型的消息副本，RuntimeEvent 与持久化历史不变；`imageInputAdmissionEvidence` 只列真正发出的图片。
+
+```ts
+contextPolicy: {
+  profileId: 'agent',
+  toolOutput: {
+    imageRetention: { keepLatest: 24, removalStep: 8 }, // removalStep 不能大于 keepLatest
+  },
+}
+```
+
+Host 如果在工具执行时判断“同样的像素已经在模型上下文里、这次不再附带”，只能相信 `guaranteedRetainedToolImageCount(resolveToolImageRetention(policy))`（默认 17）张以内的最新工具图片；更早的可能已被移出，不重新附带的话模型再也看不到它。这两个函数和 `countOmittedToolImages` 从 `@linnlabs/linnkit/context-manager` 导出，与预处理器用的是同一组规则。
+
 ---
 
 <a id="reasoning-retention"></a>
@@ -659,6 +679,7 @@ contextPolicy: {
 - `budget.maxTokens` / `reservedForResponse` / `workingMemoryBudgetPercentage`
 - `toolHistory.{strategy, retentionMode, keepLatestToolPairs, keepLatestRuns, maxInteractionGroups, overflowStrategy}`
 - `toolOutput.observationGovernance.{enabled, maxChars, maxLines}`
+- `toolOutput.imageRetention.{keepLatest, removalStep}`
 - `compaction.{enabled, triggerRatio, targetRatio, keepLatestToolGroups, maxOutputTokens, maxCompactionsPerRun}`
 - `MustKeepPolicy.{alwaysKeepTypes, alwaysKeepFenceKinds, truncationRules}`
 - `workingMemory.{maxRecentToolRuns, maxRecentToolInteractions(deprecated alias), minToolInteractionsToKeep, toolPairingSearchRange}`
@@ -692,6 +713,7 @@ contextPolicy: {
 | 调整工作记忆工具组数量 | `contextPolicy.workingMemory` | working-memory provider 后的 kept count / token delta |
 | 验证 reasoning 回放是否完整且无重复 | RuntimeEvent lifecycle + `assistant_replay_parts` | `thought` 仅出现在 UI/审计，ordered replay 中的 reasoning 按原顺序进入 Provider 请求 |
 | 控制工具 observation 执行期预览阈值 | `contextPolicy.toolOutput.observationGovernance` | `metadata.observationTruncation.blobId` 是否生成 + tool node 单测 |
+| 控制请求里附带多少张历史工具图片 | `contextPolicy.toolOutput.imageRetention` | 构建结果里工具消息的 `attachments` 与 `imageInputAdmissionEvidence.attachments` |
 | 声明 Provider 工具回放要求 | Host `inference_route.continuation.tool_replay` | required route 缺 continuation 时是否 fail-closed |
 | 调整 token 估算口径 | `contextPolicy.tokenEstimation` | provider token delta 曲线变化 |
 | 自定义 transient system reminder | `contextPolicy.systemReminder` + registry | `systemReminderHitRuleIds` + final LLM input |

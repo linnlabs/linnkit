@@ -15,6 +15,11 @@ export * as agentUtils from './profiles/agent/utils';
 // 显式列出而非 `export *`，避免 agent/chat profile 之间潜在同名冲突。
 // 命名上保持源符号名 1:1。
 export { AGENT_CONSTANTS } from './profiles/agent/config';
+export {
+  countOmittedToolImages,
+  guaranteedRetainedToolImageCount,
+  resolveToolImageRetention,
+} from './features/tool-image-retention';
 export { AGENT_CONTEXT_BUILDER_CONFIG } from './profiles/agent/context/config';
 export { BaseContextProvider } from './profiles/agent/context/providers/base';
 export type {

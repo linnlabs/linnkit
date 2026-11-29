@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { defineContextPolicy } from '../../../contracts';
+import { DEFAULT_TOOL_IMAGE_RETENTION, defineContextPolicy } from '../../../contracts';
 import {
   agentSpecToRuntimeOptions,
   contextPolicyToContextBuilderConfig,
@@ -99,6 +99,8 @@ describe('agentSpecAdapter', () => {
         keepLatestToolPairs: 0,
         overflowStrategy: 'fail-fast',
       }),
+      // 工具图片窗口也在预处理阶段生效，未声明时带框架默认值。
+      toolImageRetention: DEFAULT_TOOL_IMAGE_RETENTION,
     });
   });
 
@@ -111,6 +113,7 @@ describe('agentSpecAdapter', () => {
 
     expect(contextPolicyToPreprocessorOptions(policy)).toEqual({
       toolHistory: expect.objectContaining({ strategy: 'per-run' }),
+      toolImageRetention: DEFAULT_TOOL_IMAGE_RETENTION,
     });
   });
 
@@ -188,6 +191,7 @@ describe('agentSpecAdapter', () => {
           maxChars: 1024,
           maxLines: 80,
         },
+        imageRetention: DEFAULT_TOOL_IMAGE_RETENTION,
       },
     });
   });

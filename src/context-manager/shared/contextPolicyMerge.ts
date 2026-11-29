@@ -95,6 +95,7 @@ function mergeToolOutput(
     ...base,
     ...override,
     observationGovernance: mergeObject(base?.observationGovernance, override?.observationGovernance),
+    imageRetention: mergeObject(base?.imageRetention, override?.imageRetention),
   };
 }
 

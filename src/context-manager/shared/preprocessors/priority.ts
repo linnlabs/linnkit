@@ -8,6 +8,8 @@ export const PREPROCESSOR_PRIORITY = {
   toolHistoryCompression: 0,
   toolReplayProtocolGuard: 0.5,
   historyPurification: 1,
+  // 在净化之后数工具图片：被净化掉的消息不再占窗口。
+  toolImageRetention: 2,
   currentTurnAssembly: 10,
   fenceLifetimeCleanup: 15,
 } as const;

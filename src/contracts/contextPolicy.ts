@@ -40,8 +40,53 @@ export const AgentSpecToolObservationGovernancePolicy = z.object({
 });
 export type AgentSpecToolObservationGovernancePolicy = z.infer<typeof AgentSpecToolObservationGovernancePolicy>;
 
+/**
+ * 历史工具结果图片在模型请求里的保留窗口。
+ *
+ * 中文备注：
+ * - 只裁剪发给模型的请求，持久化历史与工具结果原样保留；
+ * - 只针对 tool_output 的图片附件，user_input 图片是任务输入，始终保留；
+ * - Provider 对单次请求的图片数量和请求体都有上限，同一 run 里连续读图（例如逐页检查渲染图）
+ *   会让历史图片一直累积，最终整次请求被拒且无法继续，所以需要框架级窗口；
+ * - 超出窗口时按 `removalStep` 成块移出最早的图片，而不是每张新图挤掉一张旧图：
+ *   移出会改写请求前缀，成块移出让前缀每 `removalStep` 张新图才变化一次，少打掉前缀缓存。
+ */
+export interface ResolvedToolImageRetention {
+  readonly keepLatest: number;
+  readonly removalStep: number;
+}
+
+/**
+ * 默认窗口：最近 24 张，一次移出 8 张，请求里始终保留 17–24 张工具图片。
+ * 24 张覆盖一次逐页检查整份文稿的读图量；按常见渲染图 0.3–1 MB 计，远低于主流 Provider
+ * 单次请求的图片与请求体上限。
+ */
+export const DEFAULT_TOOL_IMAGE_RETENTION: ResolvedToolImageRetention = Object.freeze({
+  keepLatest: 24,
+  removalStep: 8,
+});
+
+export const AgentSpecToolImageRetentionPolicy = z.object({
+  /** 请求里最多保留最近多少张工具结果图片。 */
+  keepLatest: z.number().int().positive().optional(),
+  /** 每次至少移出多少张；必须小于等于 keepLatest。 */
+  removalStep: z.number().int().positive().optional(),
+}).superRefine((value, ctx) => {
+  const keepLatest = value.keepLatest ?? DEFAULT_TOOL_IMAGE_RETENTION.keepLatest;
+  const removalStep = value.removalStep ?? DEFAULT_TOOL_IMAGE_RETENTION.removalStep;
+  if (removalStep > keepLatest) {
+    ctx.addIssue({
+      code: z.ZodIssueCode.custom,
+      path: ['removalStep'],
+      message: 'removalStep must not exceed keepLatest',
+    });
+  }
+});
+export type AgentSpecToolImageRetentionPolicy = z.infer<typeof AgentSpecToolImageRetentionPolicy>;
+
 export const AgentSpecToolOutputPolicy = z.object({
   observationGovernance: AgentSpecToolObservationGovernancePolicy.optional(),
+  imageRetention: AgentSpecToolImageRetentionPolicy.optional(),
 });
 export type AgentSpecToolOutputPolicy = z.infer<typeof AgentSpecToolOutputPolicy>;
 
@@ -200,6 +245,7 @@ const DEFAULT_CONTEXT_POLICY: Required<AgentSpecContextPolicy> = {
       maxChars: 20_000,
       maxLines: 1_200,
     },
+    imageRetention: { ...DEFAULT_TOOL_IMAGE_RETENTION },
   },
   compaction: {
     enabled: true,
@@ -264,6 +310,10 @@ export function defineContextPolicy(input: AgentSpecContextPolicyInput = {}): Ag
       observationGovernance: {
         ...DEFAULT_CONTEXT_POLICY.toolOutput.observationGovernance,
         ...input.toolOutput?.observationGovernance,
+      },
+      imageRetention: {
+        ...DEFAULT_CONTEXT_POLICY.toolOutput.imageRetention,
+        ...input.toolOutput?.imageRetention,
       },
     },
     compaction: { ...DEFAULT_CONTEXT_POLICY.compaction, ...input.compaction },

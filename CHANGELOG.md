@@ -14,6 +14,40 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Tool image retention. A run that keeps reading images (for example, checking
+  every rendered page of a document) no longer grows each model request until
+  the provider rejects it. A new default preprocessor,
+  `ToolImageRetentionPreprocessor`, attaches only the most recent tool-result
+  images to the request:
+  - configured by `contextPolicy.toolOutput.imageRetention`
+    (`keepLatest`, default 24; `removalStep`, default 8; `removalStep` must not
+    exceed `keepLatest`). Once there are more than `keepLatest` tool images,
+    the oldest are dropped in blocks of `removalStep`, so a request always
+    carries 17–24 of them by default and its prefix only changes once every
+    `removalStep` new images, which keeps prompt caching effective;
+  - a tool result that loses an image keeps its observation and gets a short
+    note naming the omitted file, so the model can ask for it again;
+  - `user_input` images and the tool results returned after the latest
+    assistant message are never dropped;
+  - only the outgoing request copy changes; runtime events and persisted
+    history are untouched, and `imageInputAdmissionEvidence` lists only the
+    images actually sent.
+- `countOmittedToolImages`, `guaranteedRetainedToolImageCount` and
+  `resolveToolImageRetention` (from `linnkit/context-manager`), plus
+  `DEFAULT_TOOL_IMAGE_RETENTION` and `AgentSpecToolImageRetentionPolicy`
+  (from `linnkit/contracts`). A Host that skips re-attaching an image the
+  model "already has" must only trust the newest
+  `guaranteedRetainedToolImageCount(...)` tool images (17 by default); older
+  ones may have been dropped from the request.
+
+### Changed
+
+- `defineContextPolicy()` now fills `toolOutput.imageRetention` with the
+  defaults, and `contextPolicyToPreprocessorOptions()` /
+  `contextPolicyToExecutionOptions()` carry it through.
+
 ---
 
 ## [0.48.0] - 2026-11-26

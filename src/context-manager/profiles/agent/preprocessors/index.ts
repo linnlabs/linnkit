@@ -14,7 +14,8 @@ import {
   type ToolHistoryCompressorOptions,
 } from './toolHistoryCompressor';
 import { ToolReplayProtocolGuardPreprocessor } from './toolReplayProtocolGuard';
-import type { AiMessage } from '../../../../contracts';
+import { ToolImageRetentionPreprocessor } from './toolImageRetention';
+import type { AgentSpecToolImageRetentionPolicy, AiMessage } from '../../../../contracts';
 import { isContextProviderError } from '../../../shared/providers/base';
 import { Logger } from '../../../../shared/logger';
 
@@ -27,10 +28,12 @@ export {
 } from '../../../shared/preprocessors';
 export * from './toolHistoryCompressor';
 export * from './toolReplayProtocolGuard';
+export * from './toolImageRetention';
 
 export interface DefaultAgentPreprocessorRegistryOptions {
   fenceRegistry?: FenceRegistry;
   toolHistory?: ToolHistoryCompressorOptions;
+  toolImageRetention?: AgentSpecToolImageRetentionPolicy;
 }
 
 /**
@@ -254,6 +257,7 @@ export interface PreprocessorPipelineResult {
  * 1. ToolHistoryCompressorPreprocessor (toolHistoryCompression) - 工具历史保留/删除，最先执行
  * 2. ToolReplayProtocolGuardPreprocessor (toolReplayProtocolGuard) - 工具回放协议守卫，仅治理历史轮次
  * 3. HistoryPurificationPreprocessor (historyPurification) - Agent历史净化，在压缩后执行
+ * 4. ToolImageRetentionPreprocessor (toolImageRetention) - 请求里只附带最近的工具结果图片
  * 
  * 💡 未来可扩展:
  * - 新增 preprocessor 时先在 PREPROCESSOR_PRIORITY 中声明稳定阶段，再接入 registry。
@@ -272,6 +276,9 @@ export function createDefaultAgentPreprocessorRegistry(
   // 注册Agent历史净化预处理器 - 优先级1，在压缩后执行
   // 🔥 使用共享实现，配置 Agent 模式的日志前缀
   registry.register(new HistoryPurificationPreprocessor({ logPrefix: 'Agent-HistoryPurification' }));
+
+  // 工具图片保留窗口：未配置时用框架默认窗口，不能关掉——否则连续读图的 run 迟早超出 Provider 的请求上限。
+  registry.register(new ToolImageRetentionPreprocessor(options.toolImageRetention));
 
   if (options.fenceRegistry) {
     registry.register(new CurrentTurnMessageAssembler({ fenceRegistry: options.fenceRegistry }));
