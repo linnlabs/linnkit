@@ -14,7 +14,8 @@ import { parseEngineCheckpoint } from '../functions/parseEngineCheckpoint';
 import { ToolNode } from '../nodes/toolNode';
 import type { StandardToolCall } from '../types';
 
-function fixture(batchSizes: readonly number[]) {
+/** batchSizes：模型每轮发几个调用，调用的参数都过不了校验（协议错误）；parallel：工具声明可并行，整轮走并行组。 */
+function fixture(batchSizes: readonly number[], options: { readonly parallel?: boolean } = {}) {
   const checkpointer = new MemoryCheckpointer();
   const eventStore = new MemoryEventStore();
   const nextEventStoreId = createMonotonicEventStoreIdFactory();
@@ -61,6 +62,7 @@ function fixture(batchSizes: readonly number[]) {
         getToolDefinition: () => ({
           parameters: { type: 'object', properties: {} },
           validateArguments: () => ({ success: false, error: 'action must be an object with type' }),
+          ...(options.parallel ? { parallel: true as const } : {}),
         }),
         executeTool,
       },
@@ -115,10 +117,31 @@ function fixture(batchSizes: readonly number[]) {
 }
 
 describe('protocol fuse with the checkpoint persistence consumer', () => {
-  it.each([[1, 1, 1, 1], [6]])(
-    '熔断前提交完整 batch；finishCheckpointWrites 不丢 terminal，显式继续不重跑',
-    async (...batchSizes) => {
-      const f = fixture(batchSizes);
+  it.each([false, true])(
+    '同一轮里的协议错误只算一轮：模型先看到这一轮全部报错再决定，不熔断（并行组：%s）',
+    async parallel => {
+      const f = fixture([6], { parallel });
+      const execution = f.execution();
+      await execution.start();
+      await execution.finish();
+      const outputs = (await f.eventStore.range('conversation'))
+        .flatMap(({ event }) => (event.type === 'tool_output' ? [[event.tool_call_id, event.status]] : []));
+      expect(outputs).toEqual(Array.from({ length: 6 }, (_, index) => [`call-${index + 1}`, 'error']));
+      // 模型被再次调用，看到的历史里有这一轮的全部报错。
+      expect(f.observedHistories).toHaveLength(1);
+      expect(f.observedHistories[0]?.filter(event => event.type === 'tool_output')).toHaveLength(6);
+      expect((await f.checkpoint()).state.local?._consecutiveToolProtocolErrors).toBe(1);
+    },
+  );
+
+  it.each([
+    { parallel: false, batchSizes: [1, 1, 1, 1] },
+    { parallel: false, batchSizes: [3, 1, 2, 6] },
+    { parallel: true, batchSizes: [3, 1, 2, 6] },
+  ])(
+    '连续四轮全是协议错误才熔断（$batchSizes，并行组：$parallel）；熔断前提交完整 batch，finishCheckpointWrites 不丢 terminal，显式继续不重跑',
+    async ({ parallel, batchSizes }) => {
+      const f = fixture(batchSizes, { parallel });
       const execution = f.execution();
       await expect(execution.start()).rejects.toMatchObject({
         name: 'ToolProtocolFuseError', errorCode: 'tool.protocol_fuse',
@@ -138,7 +161,7 @@ describe('protocol fuse with the checkpoint persistence consumer', () => {
       const checkpoint = await f.checkpoint();
       expect(checkpoint.state).toMatchObject({
         nodeId: 'llm', executionStatus: 'ready',
-        local: { pendingToolCalls: [], _consecutiveToolProtocolErrors: count },
+        local: { pendingToolCalls: [], _consecutiveToolProtocolErrors: batchSizes.length },
       });
       expect(checkpoint.state.local?.executingToolCallIds).toBeUndefined();
       expect(checkpoint.state.local?.history?.map(event => event.id)).toEqual(persisted.map(event => event.id));

@@ -8,6 +8,7 @@ import { stripAnswerState } from './toolNode.stateTransitions';
 import { appendWorkingHistory } from '../functions/appendWorkingHistory';
 import { parsePendingToolCalls } from '../functions/parsePendingToolCalls';
 import { withoutToolCall } from './toolNode.helpers';
+import { discardProtocolFuseRound } from './toolNode.protocolFuse';
 
 const CANCELLED_BEFORE_EXECUTION = 'Tool call was cancelled before execution because the run was aborted.';
 const CANCELLED_DURING_EXECUTION = 'Tool call was cancelled during execution because the run was aborted.';
@@ -96,9 +97,12 @@ function buildCancelledToolBatchLocalState(
   runtimeEvents: readonly RoutedRuntimeEvent[],
 ): UnknownRecord {
   const history = parseRuntimeEvents(local.history ?? []);
-  return {
+  const next: UnknownRecord = {
     ...stripAnswerState(local),
     pendingToolCalls: [],
     history: appendWorkingHistory(history, runtimeEvents),
   };
+  // 被取消的一轮没有正常结算，不计入协议熔断的连续轮数，也不能把半轮结论带进下一轮。
+  discardProtocolFuseRound(next);
+  return next;
 }

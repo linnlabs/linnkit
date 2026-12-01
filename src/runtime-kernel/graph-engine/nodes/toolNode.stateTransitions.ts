@@ -150,21 +150,13 @@ export function buildErrorLocalState(params: {
   conversationId: string;
   turnId: string;
   runtimeEvents: RuntimeEvent[];
-  nextProtocolErrorCount: number;
 }): UnknownRecord {
-  const nextLocal: UnknownRecord = {
+  // 协议熔断的轮次计数不在这里改：由 ToolNode 在调用结算后按轮次记（toolNode.protocolFuse）。
+  return {
     ...stripAnswerState(params.local),
     pendingToolCalls: params.remainingCalls,
     conversationId: params.conversationId,
     turnId: params.turnId,
     history: mergeHistory(params.local, params.runtimeEvents),
   };
-
-  if (params.nextProtocolErrorCount > 0) {
-    nextLocal._consecutiveToolProtocolErrors = params.nextProtocolErrorCount;
-  } else {
-    delete nextLocal._consecutiveToolProtocolErrors;
-  }
-
-  return nextLocal;
 }

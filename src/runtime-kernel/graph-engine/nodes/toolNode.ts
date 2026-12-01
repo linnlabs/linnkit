@@ -27,9 +27,10 @@ import { resolveFinalAnswerFromToolControl } from './toolNode.finalAnswerProject
 import { ToolNodeEventBridge } from './toolNode.eventBridge';
 import { applyObservationGovernance } from './toolNode.observationGovernance';
 import {
-  applyProtocolFuseState,
   createToolProtocolFuseError,
-  checkProtocolFuse,
+  readToolProtocolError,
+  recordProtocolFuseOutcome,
+  settleProtocolFuseRound,
 } from './toolNode.protocolFuse';
 import { isRecord, parseJsonSafe, withoutToolCall } from './toolNode.helpers';
 import type { UnknownRecord } from './toolNode.helpers';
@@ -64,7 +65,6 @@ import {
 } from './toolNode.recovery';
 import {
   DEFAULT_MAX_PARALLEL_TOOL_CALLS,
-  readProtocolErrorCount,
   runParallelToolGroup,
   selectParallelToolGroup,
   type ToolCallMode,
@@ -147,6 +147,21 @@ type ToolNodeErrorContext = PreparedToolNodeContext & {
 function currentLocal(state: EngineState): UnknownRecord {
   if (!state.local) state.local = {};
   return state.local;
+}
+
+/**
+ * 串行调用结算后记入本轮；本轮最后一个调用结算完时结算整轮，给出是否熔断。
+ * 并行组里的调用不在这里记：整组结束后由并行组按同一规则一起记（见 toolNode.parallelGroup）。
+ */
+function recordSerialProtocolOutcome(
+  local: UnknownRecord,
+  mode: ToolCallMode,
+  isProtocolError: boolean,
+  remainingCalls: readonly StandardToolCall[],
+): ReturnType<typeof settleProtocolFuseRound> | undefined {
+  if (mode.kind !== 'serial') return undefined;
+  recordProtocolFuseOutcome(local, isProtocolError);
+  return remainingCalls.length === 0 ? settleProtocolFuseRound(local) : undefined;
 }
 
 function remainingCallsAfter(state: EngineState, toolCallId: ToolCallId): StandardToolCall[] {
@@ -675,9 +690,6 @@ export class ToolNode implements GraphNode {
 
     // 从这里到写回 state 之间没有 await：并行组内的结算不会互相覆盖。
     const local = currentLocal(context.state);
-    if (context.mode.kind === 'serial') {
-      applyProtocolFuseState(local, 0);
-    }
     const remainingCalls = remainingCallsAfter(context.state, context.toolCallId);
     context.state.local = buildSuccessLocalState({
       local,
@@ -686,6 +698,8 @@ export class ToolNode implements GraphNode {
       turnId: context.turnId,
       runtimeEvents: context.bridge.getRuntimeEvents(),
     });
+    // 成功的调用让这一轮不算协议错误轮次；结算整轮只会清零，不会熔断。
+    recordSerialProtocolOutcome(currentLocal(context.state), context.mode, false, remainingCalls);
 
     if (control?.terminateRun) {
       logger.info('[ToolNode] 收到 control.terminateRun，执行完工具后直接 yield 结束本轮 run', {
@@ -720,16 +734,19 @@ export class ToolNode implements GraphNode {
   private handleRequireUserSuccess(
     context: ToolNodeSuccessContext & { control: ToolControlInfo }
   ): NodeResult {
+    const remainingCalls = remainingCallsAfter(context.state, context.toolCallId);
     context.state.local = buildRequireUserLocalState({
       local: currentLocal(context.state),
       parsed: context.parsed,
       toolCallId: context.toolCallId,
       toolName: context.toolName,
-      remainingCalls: remainingCallsAfter(context.state, context.toolCallId),
+      remainingCalls,
       conversationId: context.conversationId,
       turnId: context.turnId,
       runtimeEvents: context.bridge.getRuntimeEvents(),
     });
+    // 等用户的工具也是一次合法调用，这一轮不算协议错误轮次。
+    recordSerialProtocolOutcome(currentLocal(context.state), context.mode, false, remainingCalls);
 
     return { kind: 'route', nextNodeId: 'wait_user', events: context.bridge.getRuntimeEvents() };
   }
@@ -777,24 +794,23 @@ export class ToolNode implements GraphNode {
       { durationMs: context.exec.durationMs }
     );
 
-    const fuse = checkProtocolFuse({
-      local: currentLocal(context.state),
+    const protocolError = readToolProtocolError({
       exec: context.exec,
       toolName: context.toolName,
       toolCallId: context.toolCallId,
       rawArguments: context.call.function?.arguments,
       parsedArguments: context.toolArgs,
     });
-    if (fuse.protocolErrorAudit) {
+    if (protocolError) {
       await this.emitToolProtocolErrorAudit({
-        ...fuse.protocolErrorAudit,
+        ...protocolError,
         conversationId: context.conversationId,
         turnId: context.turnId,
         runId: context.toolContext.runId,
         parentRunId: context.toolContext.parentRunId,
       });
     }
-    if (context.mode.kind === 'parallel' && fuse.isProtocolError) {
+    if (context.mode.kind === 'parallel' && protocolError) {
       context.mode.protocolErrors.set(context.toolCallId, error);
     }
 
@@ -807,14 +823,13 @@ export class ToolNode implements GraphNode {
       conversationId: context.conversationId,
       turnId: context.turnId,
       runtimeEvents: context.bridge.getRuntimeEvents(),
-      // 并行组的计数在组结束后按原顺序重算，这里保持原值。
-      nextProtocolErrorCount: context.mode.kind === 'serial' ? fuse.nextCount : readProtocolErrorCount(local),
     });
 
-    if (context.mode.kind === 'serial' && fuse.shouldFuse && remainingCalls.length === 0) {
+    const fuse = recordSerialProtocolOutcome(currentLocal(context.state), context.mode, protocolError !== undefined, remainingCalls);
+    if (fuse?.shouldFuse) {
       return {
         kind: 'interrupted',
-        error: createToolProtocolFuseError(fuse.nextCount, context.exec.error),
+        error: createToolProtocolFuseError(fuse.count, context.exec.error),
         events: context.bridge.getRuntimeEvents(),
       };
     }

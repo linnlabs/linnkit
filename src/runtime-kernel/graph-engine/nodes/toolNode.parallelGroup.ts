@@ -4,9 +4,9 @@ import { Logger } from '../../../shared/logger';
 import type { EngineState, NodeResult, StandardToolCall } from '../types';
 import { parsePendingToolCalls } from '../functions/parsePendingToolCalls';
 import {
-  applyProtocolFuseState,
   createToolProtocolFuseError,
-  TOOL_PROTOCOL_ERROR_FUSE_THRESHOLD,
+  recordProtocolFuseOutcome,
+  settleProtocolFuseRound,
   type ToolProtocolFuseError,
 } from './toolNode.protocolFuse';
 import { commitToolBoundary, createBoundaryCommitQueue, type BoundaryCommitQueue } from './toolNode.recovery';
@@ -73,35 +73,23 @@ export async function runCallsWithConcurrencyLimit<T>(input: {
 }
 
 /**
- * 并行组结束后按调用原顺序重算连续协议错误次数。
- *
- * 串行时每个调用按顺序累加或清零；并行组的结算顺序不定，若按完成顺序计数，
- * 同一批调用的熔断结果会随耗时变化。只统计已结算的调用。
+ * 并行组结束后把已结算的调用记入本轮。按轮次的结论只看有没有非协议错误的调用，与完成先后无关；
+ * 报错文案取调用原顺序里最后一个协议错误，同一批调用的熔断信息不随耗时变化。
  */
-export function countProtocolErrorsInCallOrder(input: {
-  readonly previousCount: number;
+function recordGroupProtocolOutcomes(input: {
+  readonly local: Record<string, unknown>;
   readonly calls: readonly StandardToolCall[];
   readonly settledCallIds: ReadonlySet<ToolCallId>;
   readonly protocolErrors: ReadonlyMap<ToolCallId, string>;
-}): { readonly count: number; readonly shouldFuse: boolean; readonly lastError?: string } {
-  let count = input.previousCount;
+}): string | undefined {
   let lastError: string | undefined;
   for (const call of input.calls) {
     if (!input.settledCallIds.has(call.id)) continue;
     const error = input.protocolErrors.get(call.id);
-    if (error === undefined) {
-      count = 0;
-      lastError = undefined;
-    } else {
-      count += 1;
-      lastError = error;
-    }
+    recordProtocolFuseOutcome(input.local, error !== undefined);
+    if (error !== undefined) lastError = error;
   }
-  return {
-    count,
-    shouldFuse: lastError !== undefined && count >= TOOL_PROTOCOL_ERROR_FUSE_THRESHOLD,
-    ...(lastError === undefined ? {} : { lastError }),
-  };
+  return lastError;
 }
 
 /** 已结算的工具失败仍须提交结果边界，不能通过提前抛错丢弃 publisher 已接纳的事实。 */
@@ -113,7 +101,7 @@ export type ToolCallOutcome = NodeResult | {
 
 /**
  * 串行调用按原路径逐个结算；并行组内的调用共用组内提交队列，
- * 协议错误先记下，组结束后按调用原顺序重算熔断。
+ * 协议错误先记下，组结束后一起记入本轮（协议熔断按轮次计数）。
  */
 export type ToolCallMode =
   | { readonly kind: 'serial' }
@@ -122,11 +110,6 @@ export type ToolCallMode =
       readonly commitQueue: BoundaryCommitQueue;
       readonly protocolErrors: Map<ToolCallId, string>;
     };
-
-export function readProtocolErrorCount(local: Record<string, unknown>): number {
-  const value = local._consecutiveToolProtocolErrors;
-  return typeof value === 'number' ? value : 0;
-}
 
 function firstGroupError(settlements: readonly ParallelCallSettlement<unknown>[]): unknown {
   const rejected = settlements.flatMap(item => (item.status === 'rejected' ? [item.reason] : []));
@@ -157,7 +140,6 @@ export async function runParallelToolGroup(input: {
     commitQueue: createBoundaryCommitQueue(),
     protocolErrors: new Map(),
   };
-  const previousProtocolErrorCount = readProtocolErrorCount(state.local ?? {});
   const events: RoutedRuntimeEvent[] = [];
   let stopLaunching = false;
   logger.info('[ToolNode] 并行执行一组工具调用', {
@@ -198,18 +180,19 @@ export async function runParallelToolGroup(input: {
   }
 
   const local = state.local ?? {};
-  const fuse = countProtocolErrorsInCallOrder({
-    previousCount: previousProtocolErrorCount,
+  const lastProtocolError = recordGroupProtocolOutcomes({
+    local,
     calls: group,
     settledCallIds: new Set(settlements.filter(item => item.status === 'fulfilled').map(item => item.call.id)),
     protocolErrors: mode.protocolErrors,
   });
-  applyProtocolFuseState(local, fuse.count);
   const remainingCalls = parsePendingToolCalls(local.pendingToolCalls ?? []);
-  if (fuse.shouldFuse && remainingCalls.length === 0) {
+  // 本轮最后一组结算完才结算整轮；后面还有调用时，结论留给那些调用一起决定。
+  const fuse = remainingCalls.length === 0 ? settleProtocolFuseRound(local) : undefined;
+  if (fuse?.shouldFuse) {
     return {
       kind: 'interrupted',
-      error: createToolProtocolFuseError(fuse.count, fuse.lastError),
+      error: createToolProtocolFuseError(fuse.count, lastProtocolError),
       events,
     };
   }

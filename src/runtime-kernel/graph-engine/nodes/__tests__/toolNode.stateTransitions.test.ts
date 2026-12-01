@@ -189,10 +189,10 @@ describe('toolNode.stateTransitions', () => {
       conversationId: 'conv_1',
       turnId: 'turn_1',
       runtimeEvents: [createHistoryEvent('evt_2')],
-      nextProtocolErrorCount: 0,
     });
 
-    expect('_consecutiveToolProtocolErrors' in errorLocal).toBe(false);
+    // 轮次计数由 ToolNode 按轮次结算，构造错误结果时原样保留。
+    expect(errorLocal._consecutiveToolProtocolErrors).toBe(3);
     expect(errorLocal.history as unknown[]).toHaveLength(2);
   });
 });

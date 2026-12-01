@@ -14,6 +14,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- The tool protocol fuse now counts rounds, not calls. A round is every tool
+  call in one assistant message; `tool.protocol_fuse` fires after four
+  consecutive rounds whose calls were all protocol errors. Previously each
+  call counted, so a single message with four invalid parallel calls stopped
+  the run before the model had seen any of the errors. A round that has at
+  least one successful call, or one that failed for a non-protocol reason,
+  resets the count; a cancelled round is not counted. The count is still
+  stored in the checkpoint as `_consecutiveToolProtocolErrors`, now in rounds;
+  a run resumed from an older checkpoint reads its stored value as rounds.
+
 ---
 
 ## [0.49.0] - 2026-11-29

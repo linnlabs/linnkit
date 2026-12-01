@@ -1,80 +1,71 @@
 import { describe, expect, it } from 'vitest';
 
 import {
-  applyProtocolFuseState,
-  checkProtocolFuse,
   createToolProtocolFuseError,
+  discardProtocolFuseRound,
+  readToolProtocolError,
+  recordProtocolFuseOutcome,
+  settleProtocolFuseRound,
   TOOL_PROTOCOL_ERROR_FUSE_THRESHOLD,
 } from '../toolNode.protocolFuse';
 import { ToolCallIdSchema } from '../../../../contracts';
 
-describe('toolNode.protocolFuse', () => {
-  it('protocol error 应累计次数并返回审计事实', () => {
-    const local: Record<string, unknown> = { _consecutiveToolProtocolErrors: 2 };
+/** 一轮调用依次结算后结算整轮；返回整轮结论。 */
+function settleRound(local: Record<string, unknown>, outcomes: readonly ('protocol' | 'other')[]) {
+  for (const outcome of outcomes) recordProtocolFuseOutcome(local, outcome === 'protocol');
+  return settleProtocolFuseRound(local);
+}
 
-    const result = checkProtocolFuse({
-      local,
+describe('toolNode.protocolFuse', () => {
+  it('只有协议错误给出审计事实；执行错误与能力不匹配不算', () => {
+    expect(readToolProtocolError({
       exec: { errorKind: 'protocol', error: 'missing required field' },
       toolName: 'document_create',
       toolCallId: ToolCallIdSchema.parse('call_3'),
       rawArguments: '{}',
       parsedArguments: {},
-    });
-
-    expect(result).toEqual({
-      isProtocolError: true,
-      nextCount: 3,
-      shouldFuse: false,
-      protocolErrorAudit: {
-        toolName: 'document_create',
-        toolCallId: 'call_3',
-        rawArguments: '{}',
-        parsedArguments: {},
-        error: 'missing required field',
-      },
-    });
-  });
-
-  it('非 protocol error 应清零，不返回协议审计事实', () => {
-    const local: Record<string, unknown> = { _consecutiveToolProtocolErrors: 3 };
-
-    const result = checkProtocolFuse({
-      local,
-      exec: { errorKind: 'execution', error: 'timeout' },
-      toolName: 'search',
+    })).toEqual({
+      toolName: 'document_create',
+      toolCallId: 'call_3',
+      rawArguments: '{}',
       parsedArguments: {},
+      error: 'missing required field',
     });
-
-    expect(result).toEqual({
-      isProtocolError: false,
-      nextCount: 0,
-      shouldFuse: false,
-    });
+    for (const errorKind of ['execution', 'capability'] as const) {
+      expect(readToolProtocolError({ exec: { errorKind, error: 'x' }, toolName: 'search', parsedArguments: {} }))
+        .toBeUndefined();
+    }
   });
 
-  it('达到阈值后应触发熔断', () => {
-    const local: Record<string, unknown> = {
-      _consecutiveToolProtocolErrors: TOOL_PROTOCOL_ERROR_FUSE_THRESHOLD - 1,
-    };
-
-    const result = checkProtocolFuse({
-      local,
-      exec: { errorKind: 'protocol', error: 'still broken' },
-      toolName: 'search',
-      parsedArguments: {},
-    });
-
-    expect(result.shouldFuse).toBe(true);
-    expect(result.nextCount).toBe(TOOL_PROTOCOL_ERROR_FUSE_THRESHOLD);
-  });
-
-  it('applyProtocolFuseState 应设置或清除计数器', () => {
+  it('一轮里多个协议错误只算一轮；连续四轮全是协议错误才熔断', () => {
     const local: Record<string, unknown> = {};
-    applyProtocolFuseState(local, 2);
-    expect(local._consecutiveToolProtocolErrors).toBe(2);
+    const rounds = [
+      settleRound(local, ['protocol', 'protocol', 'protocol', 'protocol', 'protocol', 'protocol']),
+      settleRound(local, ['protocol']),
+      settleRound(local, ['protocol', 'protocol']),
+      settleRound(local, ['protocol', 'protocol', 'protocol']),
+    ];
+    expect(rounds).toEqual([
+      { count: 1, shouldFuse: false },
+      { count: 2, shouldFuse: false },
+      { count: 3, shouldFuse: false },
+      { count: TOOL_PROTOCOL_ERROR_FUSE_THRESHOLD, shouldFuse: true },
+    ]);
+  });
 
-    applyProtocolFuseState(local, 0);
-    expect('_consecutiveToolProtocolErrors' in local).toBe(false);
+  it('一轮里有一个调用不是协议错误，这一轮清零，不论它排在前面还是后面', () => {
+    for (const outcomes of [['protocol', 'other'], ['other', 'protocol', 'protocol']] as const) {
+      const local: Record<string, unknown> = { _consecutiveToolProtocolErrors: 3 };
+      expect(settleRound(local, outcomes)).toEqual({ count: 0, shouldFuse: false });
+      expect('_consecutiveToolProtocolErrors' in local).toBe(false);
+    }
+  });
+
+  it('被取消的一轮不计入，也不把半轮结论带进下一轮', () => {
+    const local: Record<string, unknown> = { _consecutiveToolProtocolErrors: 2 };
+    recordProtocolFuseOutcome(local, false);
+    discardProtocolFuseRound(local);
+    expect(settleRound(local, ['protocol'])).toEqual({ count: 3, shouldFuse: false });
   });
 
   it('createToolProtocolFuseError 应产出稳定错误类型', () => {
