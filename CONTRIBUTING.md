@@ -29,23 +29,29 @@ npm run test:smoke
 
 ---
 
-## Running tests
+## Pre-release checklist
 
-| Command | What it runs |
-|---------|-------------|
-| `npm run test:smoke` | Package shell smoke test — verifies exports and sub-entrypoints resolve correctly |
-| `npm run test:smoke:dist` | Runtime import, browser-safe events seam and strict package-consumer declaration tests against built dist |
-| `npm run test` | Full vitest suite |
-| `npm run typecheck` | Check production sources, tests and fixtures under `src/` and `__tests__/`, and build scripts without emitting files |
-| `npm run build` | Build dist (required before `test:smoke:dist`) |
+Use Node.js 24 and the dependencies from `package-lock.json`. Run all seven checks
+in [CI order](.github/workflows/ci.yml) before tagging a release. Build before
+running tests so the suite exercises the current `dist/`.
 
-Before opening a PR, run locally:
+| Command | What to verify |
+|---------|----------------|
+| `npm run typecheck` | Strict TypeScript checks pass for production sources, tests and fixtures under `src/` and `__tests__/`, and build scripts. |
+| `npm run check:docs` | Local Markdown links resolve to files and headings inside the repository. |
+| `npm run build` | The ESM and CommonJS bundles and their TypeScript declarations build successfully. |
+| `npm test` | The full Vitest suite passes, including public export and Host boundary checks. |
+| `npm run test:smoke` | The package manifest, exports and declared dependencies match the source. |
+| `npm run test:smoke:dist` | Runtime imports, the browser-safe events entry and strict consumer type checks pass against `dist/`. |
+| `npm pack --dry-run` | Review the version and file list for the package that would ship. |
 
-```bash
-npm run typecheck && npm run build && npm run test
-```
+This repository has no `npm run lint` script. Type checking, Markdown link checks
+and focused tests cover the checks above. Code style is reviewed separately under
+[Code style](#code-style).
 
-All three must pass.
+The [release workflow](.github/workflows/release.yml) repeats the build, type,
+test and packaging checks. The Markdown link check runs in CI. The `prepublishOnly`
+hook runs a clean build and both smoke suites, so it covers only part of this list.
 
 ### Declaration build and release boundary
 
