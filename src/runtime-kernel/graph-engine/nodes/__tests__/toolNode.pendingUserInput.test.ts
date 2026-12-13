@@ -39,7 +39,7 @@ function createState(input: {
       ...(input.port ? { pendingUserInputPort: input.port } : {}),
       ...(input.commit ? { commitExecutionBoundary: input.commit } : {}),
       ...(input.remainingSteps !== undefined
-        ? { executorLocal: { remainingSteps: input.remainingSteps } }
+        ? { executorLocal: { stepCount: 1, remainingSteps: input.remainingSteps } }
         : {}),
       ...(input.signal ? { signal: input.signal } : {}),
     },
@@ -52,6 +52,9 @@ function historyTypes(state: EngineState): string[] {
 }
 
 describe('ToolNode 运行中插话', () => {
+  const observationPreview: ObservationPreviewPort = {
+    truncateObservation: async ({ text }) => ({ truncated: false, preview: text }),
+  };
   let node: ToolNode;
 
   beforeEach(() => {
@@ -62,9 +65,6 @@ describe('ToolNode 运行中插话', () => {
         result: JSON.stringify({ data: { name }, observation: `${name} done` }),
         durationMs: 1,
       })),
-    };
-    const observationPreview: ObservationPreviewPort = {
-      truncateObservation: vi.fn(async ({ text }) => ({ truncated: false, preview: text })),
     };
     node = new ToolNode({ toolRuntime, observationPreview });
   });
@@ -93,7 +93,7 @@ describe('ToolNode 运行中插话', () => {
     expect(steer).toMatchObject({
       id: 'steer_1', content: '别改那个文件', delivery: 'mid_run', timestamp: 10, run_id: 'run_steer',
     });
-    expect(result.events.some(event => event.id === 'steer_1')).toBe(true);
+    expect(result.events).toContainEqual(expect.objectContaining({ id: 'steer_1' }));
   });
 
   it('边界提交失败时放回待送达，不确认', async () => {
@@ -179,7 +179,7 @@ describe('ToolNode 运行中插话', () => {
         getToolDefinition: vi.fn().mockReturnValue({ parameters: { type: 'object', properties: {} } }),
         executeTool,
       },
-      observationPreview: { truncateObservation: vi.fn(async ({ text }) => ({ truncated: false, preview: text })) },
+      observationPreview,
     });
     state.local = { ...state.local, signal: controller.signal };
 

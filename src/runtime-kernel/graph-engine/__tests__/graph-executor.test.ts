@@ -5,6 +5,7 @@
 
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { GraphExecutor } from '../engine';
+import type { TelemetryPort } from '../../telemetry/telemetryPort';
 import type { Checkpointer } from '../checkpointer/base';
 import { MemoryCheckpointer } from '../checkpointer/memoryCheckpointer';
 import type { EngineState, GraphNode, NodeResult } from '../types';
@@ -1053,7 +1054,7 @@ describe('GraphExecutor - 核心单元测试', () => {
   });
 
   describe('6. B2-engine Batch 4: run_lifecycle telemetry', () => {
-    function createEmittingExecutor(emit: ReturnType<typeof vi.fn>): GraphExecutor {
+    function createEmittingExecutor(emit: TelemetryPort['emit']): GraphExecutor {
       return new GraphExecutor(mockCheckpointer, {
         maxSteps: 10,
         telemetryPort: { emit },

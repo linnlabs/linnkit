@@ -48,8 +48,8 @@ const toolResultImageRequirement = {
   placements: ['tool_result_image'] as const,
 };
 
-function buildAuditPort(): AuditPort & { emit: ReturnType<typeof vi.fn> } {
-  return { emit: vi.fn() };
+function buildAuditPort() {
+  return { emit: vi.fn<AuditPort['emit']>() };
 }
 
 const observationPreview = {

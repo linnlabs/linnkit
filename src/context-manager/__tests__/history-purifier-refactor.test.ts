@@ -10,10 +10,7 @@ import { AiMessage } from '../../contracts';
 describe('HistoryPurificationPreprocessor - 重构后测试', () => {
   const purifier = new HistoryPurificationPreprocessor({ logPrefix: 'Test-HistoryPurification' });
   
-  const mockContext = {
-    conversationId: 'test-conv',
-    debug: () => {} // 静默调试输出
-  };
+  const mockContext = { debugMode: false };
 
   /**
    * 辅助函数：创建测试消息

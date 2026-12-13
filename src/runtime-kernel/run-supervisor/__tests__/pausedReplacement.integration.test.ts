@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { ExecutionIdSchema, RunIdSchema, type AgentSpec } from '../../../contracts';
+import { ExecutionIdSchema, RunIdSchema, ToolCallIdSchema, type AgentSpec } from '../../../contracts';
 import { EventBus } from '../../execution/event-bus';
 import { MemoryEventStore } from '../../graph-engine/event-store/memoryEventStore';
 import { DefaultRunSupervisor } from '../runSupervisor';
@@ -76,7 +76,9 @@ describe('paused run replacement admission', () => {
 
   it('交互响应和激活通过同一提交口；失败后原审批仍可重试', async () => {
     const f = await fixture();
-    const interaction = { interactionId: 'interaction', toolCallId: 'tool', checkpointRevision: 7, resumeToken: 'token' };
+    const interaction = {
+      interactionId: 'interaction', toolCallId: ToolCallIdSchema.parse('tool'), checkpointRevision: 7, resumeToken: 'token',
+    };
     await f.old.markAwaitingUser({ interaction, eventId: 'interaction-fact' });
     const claim = await f.supervisor.claimResume(f.old.runId, interaction, new EventBus(ExecutionIdSchema.parse('response')));
     await expect(claim.activate({

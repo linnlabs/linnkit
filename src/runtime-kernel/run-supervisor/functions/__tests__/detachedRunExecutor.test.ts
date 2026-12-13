@@ -150,7 +150,7 @@ function createHandle(
     pause: vi.fn(async () => {
       throw new Error('not implemented');
     }),
-    resume: vi.fn(async () => {
+    markPaused: vi.fn(async () => {
       throw new Error('not implemented');
     }),
     ...overrides,

@@ -29,20 +29,21 @@ function createExecutor(seenByModel: string[][]) {
     name === 'ask'
       ? {
           success: true,
+          durationMs: 1,
           result: JSON.stringify({
             data: { questions: [{ id: 'q1' }] },
             observation: '等待用户回答问卷。',
             control: { requireUser: true },
           }),
         }
-      : { success: true, result: JSON.stringify({ data: { ok: true }, observation: '读取完成。' }) },
+      : { success: true, durationMs: 1, result: JSON.stringify({ data: { ok: true }, observation: '读取完成。' }) },
   );
   const toolRuntime: Pick<ToolRuntimePort, 'getToolDefinition' | 'executeTool'> = {
-    getToolDefinition: vi.fn(() => ({ parameters: { type: 'object', properties: {} } })),
+    getToolDefinition: () => ({ parameters: { type: 'object', properties: {} } }),
     executeTool,
   };
   const observationPreview: ObservationPreviewPort = {
-    truncateObservation: vi.fn(async ({ text }) => ({ truncated: false, preview: text })),
+    truncateObservation: async ({ text }) => ({ truncated: false, preview: text }),
   };
   const executor = new GraphExecutor(new MemoryCheckpointer(), { maxSteps: 10 });
   executor.registerNode(new ToolNode({ toolRuntime, observationPreview }));

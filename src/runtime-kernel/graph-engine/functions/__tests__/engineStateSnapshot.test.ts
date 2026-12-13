@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { createUserInputEvent } from '../../../../contracts';
 
 import {
   readCheckpointContextUsage,
@@ -52,26 +53,17 @@ describe('engineStateSnapshot.sanitizeCheckpointLocal', () => {
   });
 
   it('返回深克隆快照，调用方修改结果不会污染原始 local', () => {
+    const metadata = { content: 'before' };
     const local = {
-      history: [{ id: 'event-1', nested: { content: 'before' } }],
+      history: [createUserInputEvent('event-1', 'conv-1', 'turn-1', 'hello', { metadata })],
     };
 
     const sanitized = sanitizeCheckpointLocal(local);
-    const history = sanitized.history;
-    if (!Array.isArray(history)) {
-      throw new Error('expected history array');
-    }
-    const firstEvent = history[0];
-    if (!firstEvent || typeof firstEvent !== 'object' || Array.isArray(firstEvent)) {
-      throw new Error('expected history event object');
-    }
-    const nested = firstEvent['nested'];
-    if (!nested || typeof nested !== 'object' || Array.isArray(nested)) {
-      throw new Error('expected nested object');
-    }
-    Object.assign(nested, { content: 'after' });
+    const cloned = sanitized.history?.[0]?.metadata;
+    if (!cloned) throw new Error('expected event metadata');
+    cloned.content = 'after';
 
-    expect(local.history[0].nested.content).toBe('before');
+    expect(local.history[0].metadata?.content).toBe('before');
   });
 
   it('保留并严格解析 context usage，非法等式不得进入 settlement', () => {

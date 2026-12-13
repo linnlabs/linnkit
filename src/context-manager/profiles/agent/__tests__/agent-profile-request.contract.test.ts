@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import type { FenceInjection } from '../../shared/fences';
+import type { FenceInjection } from '../../../shared/fences';
 import type { AgentProfileRequest } from '../contracts';
 
 describe('AgentProfileRequest contract', () => {

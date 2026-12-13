@@ -58,14 +58,14 @@ describe('default argument feedback in the real tool lifecycle', () => {
       },
     };
     const rejected = await node.run(state);
-    const failure = rejected.events.find(event => event.type === 'tool_output');
+    const failure = rejected.events?.find(event => event.type === 'tool_output');
     expect(failure?.type).toBe('tool_output');
     if (failure?.type !== 'tool_output') throw new Error('Expected protocol rejection');
     expect(failure.status).toBe('error');
     expect(failure.observation).toContain('Allowed parameters:');
     expect(failure.observation).toContain('"limti" → "limit"');
     expect(failure.observation).not.toContain('do-not-echo-this-value');
-    expect(rejected.events.some(event => event.type === 'tool_process')).toBe(false);
+    expect(rejected.events?.some(event => event.type === 'tool_process')).toBe(false);
     expect(execute).not.toHaveBeenCalled();
     expect(original).toEqual({ query: 'a query', limti: 'do-not-echo-this-value' });
 
@@ -74,7 +74,7 @@ describe('default argument feedback in the real tool lifecycle', () => {
     const accepted = await node.run(state);
     expect(execute).toHaveBeenCalledOnce();
     expect(execute.mock.calls[0]?.[1]).toEqual({ query: 'a query', limit: 5 });
-    expect(accepted.events.some(event => event.type === 'tool_output' && event.status === 'success')).toBe(true);
+    expect(accepted.events?.some(event => event.type === 'tool_output' && event.status === 'success')).toBe(true);
   });
 
   it('does not guess tied or unrelated field names and keeps missing-required rejection', () => {

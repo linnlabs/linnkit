@@ -5,23 +5,6 @@ import type { MessageProcessingState } from '../providers/base';
 import { buildContextTokenComponents } from '../context-token-components';
 import { ToolCallIdSchema } from '../../../contracts';
 
-function message(input: {
-  id: string;
-  role: AiMessage['role'];
-  type: AiMessage['type'];
-  content?: string;
-  metadata?: AiMessage['metadata'];
-}): AiMessage {
-  return {
-    id: input.id,
-    role: input.role,
-    type: input.type,
-    content: input.content ?? input.id,
-    timestamp: 1,
-    ...(input.metadata ? { metadata: input.metadata } : {}),
-  };
-}
-
 function state(input: {
   message: AiMessage;
   index: number;
@@ -43,30 +26,32 @@ describe('buildContextTokenComponents', () => {
         index: 0,
         action: 'keep_core',
         tokens: 10,
-        message: message({ id: 'sys', role: 'system', type: 'system_prompt' }),
+        message: { id: 'sys', role: 'system', type: 'system_prompt', content: 'sys', timestamp: 1 },
       }),
       state({
         index: 1,
         action: 'keep_core',
         tokens: 12,
-        message: message({
+        message: {
           id: 'fence',
           role: 'user',
           type: 'context_injection',
+          content: 'fence',
+          timestamp: 1,
           metadata: { fenceKind: 'document-context' },
-        }),
+        },
       }),
       state({
         index: 2,
         action: 'keep_working_memory',
         tokens: 8,
-        message: message({ id: 'summary', role: 'system', type: 'history_summary' }),
+        message: { id: 'summary', role: 'system', type: 'history_summary', content: 'summary', timestamp: 1 },
       }),
       state({
         index: 3,
         action: 'skip',
         tokens: 9,
-        message: message({ id: 'old-answer', role: 'assistant', type: 'final_answer' }),
+        message: { id: 'old-answer', role: 'assistant', type: 'final_answer', content: 'old-answer', timestamp: 1 },
       }),
     ]);
 
@@ -94,10 +79,12 @@ describe('buildContextTokenComponents', () => {
         index: 0,
         action: 'keep_working_memory',
         tokens: 25,
-        message: message({
+        message: {
           id: 'tool-output',
           role: 'tool',
           type: 'tool_output',
+          content: 'tool-output',
+          timestamp: 1,
           metadata: {
             tool_name: 'search',
             tool_call_id: ToolCallIdSchema.parse('call-1'),
@@ -106,7 +93,7 @@ describe('buildContextTokenComponents', () => {
               previewChars: 250,
             },
           },
-        }),
+        },
       }),
     ]);
 

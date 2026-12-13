@@ -97,10 +97,10 @@ function createWaitUserEvent(runId: string): RoutedRuntimeEvent {
 }
 
 function wrapEvent(
-  event: RuntimeEvent,
+  event: RoutedRuntimeEvent,
   seq: number,
   executionId = 'exec-1'
-): EventEnvelope<RuntimeEvent> {
+): EventEnvelope<RoutedRuntimeEvent> {
   return {
     seq,
     timestamp: event.timestamp,

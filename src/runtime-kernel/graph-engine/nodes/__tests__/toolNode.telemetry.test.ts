@@ -5,18 +5,18 @@ import type { EngineState, StandardToolCall } from '../../types';
 import type { TelemetryPort } from '../../../telemetry/telemetryPort';
 import type { ToolExecutionResult } from '../../../tools/ports';
 import { createRuntimeEventRecorder } from '../../../../testkit';
-import { RunIdSchema } from '../../../../contracts';
+import { RunIdSchema, ToolCallIdSchema } from '../../../../contracts';
 
 function buildCall(overrides: Partial<StandardToolCall> = {}): StandardToolCall {
   return {
-    id: 'call_1',
+    id: ToolCallIdSchema.parse('call_1'),
     type: 'function',
     function: {
       name: 'echo',
       arguments: '{"text":"hi"}',
     },
     ...overrides,
-  } as StandardToolCall;
+  };
 }
 
 function buildState(call: StandardToolCall): EngineState {
@@ -37,8 +37,8 @@ function buildState(call: StandardToolCall): EngineState {
   };
 }
 
-function buildTelemetry(): TelemetryPort & { emit: ReturnType<typeof vi.fn> } {
-  return { emit: vi.fn() };
+function buildTelemetry() {
+  return { emit: vi.fn<TelemetryPort['emit']>() };
 }
 
 const observationPreview = {
@@ -130,16 +130,9 @@ describe('ToolNode B2-engine Batch 2: TelemetryPort emit', () => {
 
     expect(toolRuntime.executeTool).not.toHaveBeenCalled();
     expect(telemetry.emit).toHaveBeenCalledTimes(1);
-    const event = telemetry.emit.mock.calls[0]![0] as {
-      kind: string;
-      ok: boolean;
-      errorCode?: string;
-      durationMs: number;
-    };
-    expect(event.kind).toBe('tool_call');
-    expect(event.ok).toBe(false);
-    expect(event.errorCode).toBe('protocol');
-    expect(event.durationMs).toBe(0);
+    expect(telemetry.emit).toHaveBeenCalledWith(expect.objectContaining({
+      kind: 'tool_call', ok: false, errorCode: 'protocol', durationMs: 0,
+    }));
   });
 
   it('omits emit when there are no pending tool calls', async () => {

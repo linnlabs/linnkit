@@ -3,6 +3,7 @@ import {
   createToolCallDecisionEvent,
   ToolCallIdSchema,
   type RoutedRuntimeEvent,
+  type ToolCallWire,
 } from '../../../contracts';
 import { createRuntimeEventRecorder } from '../../../testkit';
 import { EventBusEventPersistence } from '../../execution/eventBusEventPersistence';
@@ -12,7 +13,6 @@ import { createMonotonicEventStoreIdFactory } from '../event-store/base';
 import { MemoryEventStore } from '../event-store/memoryEventStore';
 import { parseEngineCheckpoint } from '../functions/parseEngineCheckpoint';
 import { ToolNode } from '../nodes/toolNode';
-import type { StandardToolCall } from '../types';
 
 /** batchSizes：模型每轮发几个调用，调用的参数都过不了校验（协议错误）；parallel：工具声明可并行，整轮走并行组。 */
 function fixture(batchSizes: readonly number[], options: { readonly parallel?: boolean } = {}) {
@@ -26,7 +26,7 @@ function fixture(batchSizes: readonly number[], options: { readonly parallel?: b
   let rejectedCallId: string | undefined;
   const executeTool = vi.fn(async () => ({
     success: true,
-    result: { data: {}, observation: 'owner executed' },
+    result: JSON.stringify({ data: {}, observation: 'owner executed' }),
     durationMs: 1,
   }));
 
@@ -66,7 +66,7 @@ function fixture(batchSizes: readonly number[], options: { readonly parallel?: b
         }),
         executeTool,
       },
-      observationPreview: { async truncateObservation() { return { truncated: false }; } },
+      observationPreview: { async truncateObservation({ text }) { return { truncated: false, preview: text }; } },
     }));
     graph.registerNode({
       id: 'llm',
@@ -80,7 +80,7 @@ function fixture(batchSizes: readonly number[], options: { readonly parallel?: b
           expect(history.map(event => event.id)).toEqual(persisted.map(item => item.event.id));
           return { kind: 'yield', events: [] };
         }
-        const calls: StandardToolCall[] = Array.from({ length: size }, () => ({
+        const calls: ToolCallWire[] = Array.from({ length: size }, () => ({
           id: ToolCallIdSchema.parse(`call-${++callIndex}`),
           type: 'function',
           function: { name: 'process', arguments: '{"action":"wait","process_handle":"process-1"}' },

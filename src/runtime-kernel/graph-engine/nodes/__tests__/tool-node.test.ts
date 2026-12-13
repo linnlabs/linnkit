@@ -3,7 +3,7 @@
  * @description ToolNode 单元测试
  */
 
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi, type Mocked } from 'vitest';
 import { ToolNode } from '../toolNode';
 import { EngineState } from '../../types';
 import type { AuditPort } from '../../../../ports';
@@ -28,13 +28,13 @@ function structuredToolResult(observation: string): string {
 
 describe('ToolNode - 单元测试', () => {
   let toolNode: ToolNode;
-  let mockAuditPort: AuditPort & { emit: ReturnType<typeof vi.fn> };
+  let mockAuditPort: Mocked<AuditPort>;
   let mockToolRuntime: Pick<ToolRuntimePort, 'getToolDefinition' | 'executeTool'>;
   let mockObservationPreview: ObservationPreviewPort;
 
   beforeEach(() => {
     vi.clearAllMocks();
-    mockAuditPort = { emit: vi.fn() };
+    mockAuditPort = { emit: vi.fn<AuditPort['emit']>() };
     mockToolRuntime = {
       getToolDefinition: getToolDefinitionMock,
       executeTool: executeToolMock,

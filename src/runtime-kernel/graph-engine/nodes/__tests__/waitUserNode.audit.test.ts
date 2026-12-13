@@ -5,8 +5,8 @@ import { ENGINE_STATE_SCHEMA_VERSION } from '../../types';
 import { routeRuntimeEvent, type RuntimeEvent, RunIdSchema } from '../../../../contracts';
 import { WaitUserNode } from '../waitUserNode';
 
-function buildAuditPort(): AuditPort & { emit: ReturnType<typeof vi.fn> } {
-  return { emit: vi.fn() };
+function buildAuditPort() {
+  return { emit: vi.fn<AuditPort['emit']>() };
 }
 
 describe('WaitUserNode audit', () => {

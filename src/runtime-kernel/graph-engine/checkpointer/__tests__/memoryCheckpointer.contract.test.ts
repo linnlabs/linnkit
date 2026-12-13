@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { MemoryCheckpointer } from '../memoryCheckpointer';
 import type { CheckpointSummary } from '../base';
 import type { EngineState } from '../../types';
-import { RunIdSchema, ToolCallIdSchema } from '../../../../contracts';
+import { ToolCallIdSchema } from '../../../../contracts';
 
 function createEngineState(overrides: Partial<EngineState> = {}): EngineState {
   return {
@@ -142,9 +142,9 @@ describe('MemoryCheckpointer contract', () => {
     });
 
     await checkpointer.save('conv-1', state);
-    const savedHistory = state.local?.history;
-    if (!savedHistory) throw new Error('test state must include history');
-    savedHistory[0] = { ...savedHistory[0], content: 'mutated-after-save' };
+    const answer = state.local?.history?.[0];
+    if (answer?.type !== 'final_answer') throw new Error('expected a final answer');
+    answer.content = 'mutated-after-save';
     if (state.local?.executorLocal) {
       state.local.executorLocal.stepCount = 99;
     }
@@ -153,19 +153,19 @@ describe('MemoryCheckpointer contract', () => {
     }
 
     const firstLoad = await checkpointer.load('conv-1');
-    expect(firstLoad?.local?.history?.[0]?.content).toBe('before');
+    const loadedAnswer = firstLoad?.local?.history?.[0];
+    if (loadedAnswer?.type !== 'final_answer') throw new Error('expected a saved final answer');
+    expect(loadedAnswer.content).toBe('before');
     expect(firstLoad?.local?.executorLocal?.stepCount).toBe(1);
     expect(firstLoad?.local?.pendingToolCalls?.[0]?.function.arguments).toBe('{"q":"before"}');
 
-    if (firstLoad?.local?.history?.[0]) {
-      firstLoad.local.history[0].content = 'mutated-after-load';
-    }
+    loadedAnswer.content = 'mutated-after-load';
     if (firstLoad?.local?.executorLocal) {
       firstLoad.local.executorLocal.stepCount = 42;
     }
 
     const secondLoad = await checkpointer.load('conv-1');
-    expect(secondLoad?.local?.history?.[0]?.content).toBe('before');
+    expect(secondLoad?.local?.history?.[0]).toMatchObject({ type: 'final_answer', content: 'before' });
     expect(secondLoad?.local?.executorLocal?.stepCount).toBe(1);
   });
 });

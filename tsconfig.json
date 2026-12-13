@@ -39,5 +39,12 @@
       "@linnlabs/linnkit/quickstart": ["./src/quickstart/index.ts"]
     }
   },
-  "include": ["__tests__/**/*.ts", "build/**/*.ts", "scripts/**/*.ts", "tsup.config.ts"]
+  "include": [
+    "__tests__/**/*.ts",
+    "src/**/__tests__/**/*.ts",
+    "src/**/*.test.ts",
+    "build/**/*.ts",
+    "scripts/**/*.ts",
+    "tsup.config.ts"
+  ]
 }

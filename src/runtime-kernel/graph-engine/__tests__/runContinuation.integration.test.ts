@@ -8,7 +8,9 @@ import { RunPauseRequested, type ToolRecoveryPort } from '../definitions/runCont
 import type { EngineLocalState, EngineState } from '../types';
 import type { ToolExecutionPort, ToolExecutionResult } from '../../tools/ports';
 
-const success: ToolExecutionResult = { success: true, result: { data: { saved: true }, observation: 'saved' }, durationMs: 1 };
+const success: ToolExecutionResult = {
+  success: true, result: JSON.stringify({ data: { saved: true }, observation: 'saved' }), durationMs: 1,
+};
 const call = (id: string) => ({ id: ToolCallIdSchema.parse(id), type: 'function' as const,
   function: { name: 'write', arguments: '{}' } });
 

@@ -36,7 +36,7 @@ npm run test:smoke
 | `npm run test:smoke` | Package shell smoke test — verifies exports and sub-entrypoints resolve correctly |
 | `npm run test:smoke:dist` | Runtime import, browser-safe events seam and strict package-consumer declaration tests against built dist |
 | `npm run test` | Full vitest suite |
-| `npm run typecheck` | TypeScript type check (no emit) |
+| `npm run typecheck` | Check production sources, tests and fixtures under `src/` and `__tests__/`, and build scripts without emitting files |
 | `npm run build` | Build dist (required before `test:smoke:dist`) |
 
 Before opening a PR, run locally:

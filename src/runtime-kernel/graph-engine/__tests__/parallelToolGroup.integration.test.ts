@@ -73,7 +73,7 @@ function fixture(options: { maxParallelToolCalls?: number; abortGraceMs?: number
     graph.registerNode(new ToolNode({
       toolRuntime: {
         getToolDefinition: name => ({
-          parameters: { type: 'object', properties: { key: { type: 'string' } } },
+          parameters: { type: 'object', properties: { key: { type: 'string', description: 'Call ID' } } },
           ...(name === 'par' ? { parallel: true as const } : {}),
         }),
         async executeTool(_name, args, context) {

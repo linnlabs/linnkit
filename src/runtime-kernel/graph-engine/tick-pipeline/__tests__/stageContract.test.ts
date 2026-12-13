@@ -14,7 +14,7 @@ import { createBuildDecisionStage } from '../stages/buildDecisionStage';
 import { createExecuteLlmStage } from '../stages/executeLlmStage';
 import { createMeasurePromptUsageStage } from '../stages/measurePromptUsageStage';
 import { createPrepareCallStage } from '../stages/prepareCallStage';
-import type { TickPipelineContext, TickStage, TickStageContextKey, TickStagePatch } from '../types';
+import type { TickEvent, TickPipelineContext, TickStage, TickStageContextKey, TickStagePatch } from '../types';
 import { createTestTickPipelineContext } from './createTestTickPipelineContext';
 import type { FunctionToolSchema } from '../../../tools/toolContracts';
 
@@ -331,8 +331,8 @@ describe('tick pipeline stage write contracts', () => {
     const fallbackAudit = {
       fromModelId: 'primary-model',
       toModelId: 'fallback-model',
-      reason: 'quota exceeded',
-      policy: 'cloud-quota' as const,
+      reason: 'primary model unavailable',
+      policy: 'policy-switch' as const,
     };
     const ctx = createTestTickPipelineContext({
       context: {
@@ -354,7 +354,6 @@ describe('tick pipeline stage write contracts', () => {
             _signal: unknown,
             fallbackObserver?: LlmFallbackObserver
           ) => {
-            fallbackObserver?.onCloudQuotaFallbackApplied?.('fallback-model');
             fallbackObserver?.onModelFallbackApplied?.(fallbackAudit);
             fallbackObserver?.onLlmAttemptSucceeded?.('fallback-model');
             return { content: 'LLM response' };
@@ -395,7 +394,7 @@ describe('tick pipeline stage write contracts', () => {
   });
 
   it('execute_llm 处理流式 chunk 时应保留 outputProcessor 方法上下文', async () => {
-    const forwardedEvents: AnyAgentEvent[] = [];
+    const forwardedEvents: TickEvent[] = [];
     const outputProcessor = {
       prefix: 'processed',
       processStreamChunk(chunk: string): string {

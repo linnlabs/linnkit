@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { RuntimeEvent, runtimeEventToSSEEvent, validateSSEEvent } from '../../../contracts';
+import { RunIdSchema, RuntimeEvent, runtimeEventToSSEEvent, ToolCallIdSchema, validateSSEEvent } from '../../../contracts';
 import type { CanonicalInferenceEvent, CanonicalInferencePort, CanonicalInferenceRequest } from '../../../ports';
 import { agentEventToRuntime } from '../../events/agent-to-runtime';
 import type { AnyAgentEvent } from '../../events/agentEvents';
@@ -68,9 +68,9 @@ describe('category retry budget and durable retry lifecycle', () => {
     expect(await result).toBeInstanceOf(Error);
     expect(f.requests).toHaveLength(7);
     expect(f.retries().at(-1)).toMatchObject({ status: 'exhausted', attempt: 6, total_attempts: 7, started_at: 100_000, timestamp: 194_500 });
-    const finalError = f.events.findLast(e => e.type === 'error');
-    expect(finalError?.retry_id).toBe(f.retries()[0]?.retry_id);
-    expect(f.events.filter(e => e.type === 'error')).toHaveLength(1);
+    const errors = f.events.filter(e => e.type === 'error');
+    expect(errors).toHaveLength(1);
+    expect(errors[0].retry_id).toBe(f.retries()[0]?.retry_id);
     expect(f.events.filter(e => e.type === 'stream_reset')).toHaveLength(6);
     expect(vi.getTimerCount()).toBe(0);
   });
@@ -175,7 +175,10 @@ describe('category retry budget and durable retry lifecycle', () => {
   it('等待与取消事实在断点提交前可重放；child trace保持同一来源且不串主正文', async () => {
     const sequencer = new EventSequencer('conv-1');
     const bus = new EventBus(sequencer.getExecutionId());
-    const publisher = new RuntimeEventPublisher(bus, sequencer, { run_id: 'run-child', parent_run_id: 'run-parent', lane: 'child', visibility: 'parent-trace' });
+    const parentRunId = RunIdSchema.parse('run-parent');
+    const publisher = new RuntimeEventPublisher(bus, sequencer, {
+      run_id: RunIdSchema.parse('run-child'), parent_run_id: parentRunId, lane: 'child', visibility: 'parent-trace',
+    });
     const store = new MemoryEventStore();
     const writer = vi.fn(async () => undefined);
     let cursor = 0;
@@ -184,10 +187,10 @@ describe('category retry budget and durable retry lifecycle', () => {
     persistence.connect();
     const parentSequencer = new EventSequencer('conv-1');
     const parentBus = new EventBus(parentSequencer.getExecutionId());
-    const parentPublisher = new RuntimeEventPublisher(parentBus, parentSequencer, { run_id: 'run-parent', lane: 'foreground', visibility: 'conversation' });
+    const parentPublisher = new RuntimeEventPublisher(parentBus, parentSequencer, { run_id: parentRunId, lane: 'foreground', visibility: 'conversation' });
     const traces: RuntimeEvent[] = [];
     const tracePublisher = new RuntimeEventSubRunTracePublisher({
-      conversationId: 'conv-1', turnId: 'turn-1', parentToolCallId: 'call-child', subrunId: 'run-child',
+      conversationId: 'conv-1', turnId: 'turn-1', parentToolCallId: ToolCallIdSchema.parse('call-child'), subrunId: 'run-child',
       runtimeEventSink: (event, source) => {
         const routed = parentPublisher.publish(event, source);
         traces.push(routed);

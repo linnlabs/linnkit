@@ -14,17 +14,12 @@ function createState(message: AiMessage, originalIndex: number): MessageProcessi
   };
 }
 
-function createContext(messages: AiMessage[]): ProviderContext {
+function createContext(): ProviderContext {
   return {
     totalBudget: 1000,
     config: AGENT_CONTEXT_BUILDER_CONFIG,
     debugMode: false,
     estimateTokens: message => Math.max(1, Math.ceil(message.content.length / 4)),
-    agentRequest: {
-      query: 'current',
-      promptKey: 'default',
-      conversationHistory: messages,
-    },
   };
 }
 
@@ -45,7 +40,7 @@ describe('AgentCoreContextProvider MustKeepPolicy', () => {
     const states = messages.map(createState);
     const provider = new AgentCoreContextProvider();
 
-    const result = await provider.provide(states, 1000, createContext(messages));
+    const result = await provider.provide(states, 1000, createContext());
 
     expect(result.states.find(state => state.message.id === 'system-1')?.action).toBe('keep_core');
     expect(result.states.find(state => state.message.id === 'ctx-1')?.action).toBe('skip');
@@ -63,7 +58,7 @@ describe('AgentCoreContextProvider MustKeepPolicy', () => {
       { ...notice('ordinary', 'run_start'), metadata: { fenceKind: 'availability' } },
       notice('initial', 'run_start'), notice('later', 'mid_run'),
     ];
-    const result = await new AgentCoreContextProvider().provide(messages.map(createState), 0, createContext(messages));
+    const result = await new AgentCoreContextProvider().provide(messages.map(createState), 0, createContext());
     expect(result.states.filter(state => state.action === 'keep_core').map(state => state.message.id))
       .toEqual(['start', 'initial', 'later']);
   });
@@ -88,7 +83,7 @@ describe('AgentCoreContextProvider MustKeepPolicy', () => {
       },
     });
 
-    const result = await provider.provide(messages.map(createState), 1000, createContext(messages));
+    const result = await provider.provide(messages.map(createState), 1000, createContext());
 
     expect(result.states.find(state => state.message.id === 'ctx-1')?.action).toBe('keep_core');
   });
@@ -115,7 +110,7 @@ describe('AgentCoreContextProvider MustKeepPolicy', () => {
     ];
     const provider = new AgentCoreContextProvider();
 
-    const result = await provider.provide(messages.map(createState), 0, createContext(messages));
+    const result = await provider.provide(messages.map(createState), 0, createContext());
 
     expect(result.states.find(state => state.message.id === 'summary-old')?.action).toBe('skip');
     expect(result.states.find(state => state.message.id === 'summary-latest')?.action).toBe('keep_core');
@@ -130,7 +125,7 @@ describe('AgentCoreContextProvider MustKeepPolicy', () => {
     ];
     const provider = new AgentCoreContextProvider();
 
-    const result = await provider.provide(messages.map(createState), 1000, createContext(messages));
+    const result = await provider.provide(messages.map(createState), 1000, createContext());
     const action = (id: string) => result.states.find(state => state.message.id === id)?.action;
 
     expect(action('start')).toBe('keep_core');

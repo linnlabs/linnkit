@@ -77,7 +77,9 @@ function image(name: string, index: number): RuntimeResourceRef {
   };
 }
 
-const base = { conversation_id: 'conversation-review', turn_id: 'turn-review', version: 1, run_id: RUN_ID };
+const base = {
+  conversation_id: 'conversation-review', turn_id: 'turn-review', version: 1, run_id: RUN_ID,
+} satisfies Pick<RuntimeEvent, 'conversation_id' | 'turn_id' | 'version' | 'run_id'>;
 
 function userInputWithImage(): RuntimeEvent {
   return {

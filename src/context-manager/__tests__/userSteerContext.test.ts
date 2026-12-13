@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import type { AiMessage, RuntimeEvent } from '../../contracts';
+import { ToolCallIdSchema, type AiMessage, type UserInputEvent } from '../../contracts';
 import { projectRuntimeEventToAiMessage } from '../../runtime-kernel/events/runtime-to-ai-message';
 import { createFenceRegistry } from '../shared/fences';
 import { FenceLifetimePreprocessor } from '../shared/preprocessors/fenceLifetimeManager';
@@ -27,7 +27,7 @@ const registry = createFenceRegistry([
   },
 ]);
 
-function steerEvent(): RuntimeEvent {
+function steerEvent(): UserInputEvent {
   return {
     id: 'steer_1',
     type: 'user_input',
@@ -45,15 +45,16 @@ function steerEvent(): RuntimeEvent {
 function runHistory(): AiMessage[] {
   const steer = projectRuntimeEventToAiMessage(steerEvent());
   if (!steer) throw new Error('steer was not projected');
+  const callId = ToolCallIdSchema.parse('call_1');
   return [
     { id: 'start', role: 'user', type: 'user_input', content: '整理这篇文档', timestamp: 1 },
     {
       id: 'calls', role: 'assistant', type: 'tool_calls', content: '', timestamp: 2,
-      metadata: { tool_calls: [{ id: 'call_1', type: 'function', function: { name: 'read', arguments: '{}' } }] },
+      metadata: { tool_calls: [{ id: callId, type: 'function', function: { name: 'read', arguments: '{}' } }] },
     },
     {
       id: 'out', role: 'tool', type: 'tool_output', content: 'file body', timestamp: 3,
-      metadata: { tool_call_id: 'call_1', tool_name: 'read' },
+      metadata: { tool_call_id: callId, tool_name: 'read' },
     },
     steer,
   ];
