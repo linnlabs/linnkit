@@ -37,8 +37,9 @@ interface PendingUserInputPort {
 ```
 
 - `claim` 取走当前待送达的条目。在 `confirm` 之前，这些条目仍归 Host 所有：Host 不得让用户在这段时间撤回后又被送达。
-- 边界提交成功后 Graph 调用 `confirm`；提交或发布失败时调用 `release`，条目回到待送达。
-- `id` 在重新取用时保持不变，Host 可据此去重。
+- 仅使用普通 `Checkpointer` 时，Graph 把插话和工具结果一起写入回到 `llm` 的路由断点，等待 `save` 成功后才调用 `confirm`，随后才调用模型。Host 应在快照写入完成后再让 `save` 成功返回。
+- 启用 [ExecutionCheckpointPort](./persistence.md#可恢复执行的显式接入) 时，ToolNode 在工具边界提交成功后确认。同批的中途系统通知也在这里确认，仍须装配执行断点端口。
+- 发布或保存失败时调用 `release`，条目回到待送达，重新取用时保持原 `id`。保存成功后如果 `confirm` 失败，Graph 保留已提交的断点，Host 按原 `id` 对账，避免重复送达。
 
 端口是运行能力，与 `toolRecoveryPort` 一样放进 Graph local，不进入 checkpoint：
 

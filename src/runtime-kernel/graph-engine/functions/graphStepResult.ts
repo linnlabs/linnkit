@@ -21,7 +21,7 @@ export interface GraphStepResultResolution {
   action: GraphStepAction;
 }
 
-function normalizeResultEvents(events: NodeResult['events']): RoutedRuntimeEvent[] {
+export function normalizeResultEvents(events: NodeResult['events']): RoutedRuntimeEvent[] {
   if (!Array.isArray(events)) return [];
   for (const event of events) {
     const candidate: RuntimeEvent = event;

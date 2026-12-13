@@ -114,7 +114,7 @@ describe('ToolNode 运行中插话', () => {
 
   it('剩余步数不够再调用一次模型时不取用', async () => {
     const port = createPort([{ id: 'steer_3', content: '顺便查一下 X' }]);
-    const state = createState({ port, remainingSteps: 0 });
+    const state = createState({ port, remainingSteps: 0, commit: async () => {} });
 
     await node.run(state);
 
@@ -169,7 +169,7 @@ describe('ToolNode 运行中插话', () => {
   it('暂停信号到达后不取用', async () => {
     const port = createPort([{ id: 'steer_4', content: '停一下' }]);
     const controller = new AbortController();
-    const state = createState({ port, calls: [call('call_a', 'tool_a')] });
+    const state = createState({ port, calls: [call('call_a', 'tool_a')], commit: async () => {} });
     const executeTool = vi.fn(async () => {
       controller.abort(new RunPauseRequested());
       return { success: true, result: JSON.stringify({ data: {}, observation: 'ok' }), durationMs: 1 };
@@ -183,15 +183,16 @@ describe('ToolNode 运行中插话', () => {
     });
     state.local = { ...state.local, signal: controller.signal };
 
-    await node.run(state).catch(() => undefined);
+    await node.run(state);
 
     expect(port.claim).not.toHaveBeenCalled();
   });
 
   it('没有待送达输入或没装配端口时行为不变', async () => {
     const empty = createPort([]);
-    const withEmpty = createState({ port: empty });
+    const withEmpty = createState({ port: empty, commit: async () => {} });
     await node.run(withEmpty);
+    expect(empty.claim).toHaveBeenCalledTimes(1);
     expect(empty.confirm).not.toHaveBeenCalled();
     expect(historyTypes(withEmpty)).not.toContain('user_input:mid_run');
 

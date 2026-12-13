@@ -14,6 +14,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- With a plain `Checkpointer`, the graph now confirms mid-run user input only
+  after `save` succeeds for the checkpoint containing it. A failed write returns
+  the input to the Host queue with its original ID.
+
 ---
 
 ## [0.50.0] - 2026-12-13

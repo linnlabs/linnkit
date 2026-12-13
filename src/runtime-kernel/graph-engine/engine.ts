@@ -18,10 +18,11 @@ import {
 import { DEFAULT_MAX_STEPS, type RoutedRuntimeEvent } from '../../contracts';
 import { sanitizeCheckpointLocal } from './functions/engineStateSnapshot';
 import { prepareGraphStep } from './functions/graphStepPreparation';
-import { resolveGraphStepResult } from './functions/graphStepResult';
+import { normalizeResultEvents, resolveGraphStepResult } from './functions/graphStepResult';
 import { runGraphNodeWithTelemetry } from './orchestration/runGraphNodeWithTelemetry';
 import { runWithLifecycleTelemetry } from './orchestration/runWithLifecycleTelemetry';
 import { admitStartNotifications } from './orchestration/admitStartNotifications';
+import { commitToolBatchInputs } from './orchestration/commitToolBatchInputs';
 import { requireRuntimeEventSink } from './graphLocal';
 import { requireRuntimeIdentity } from './tick-pipeline/helpers';
 import type { ExecutionCheckpointPort } from './definitions/runContinuation';
@@ -543,8 +544,17 @@ export class GraphExecutor {
           nextNodeId: stepResolution.action.nextNodeId,
         });
         if (this.executionCheckpointPort) state.executionStatus = 'ready';
-        const saved = await this.saveCheckpoint(checkpointKey, state);
-        state.revision = saved.revision;
+        const saveRoute = async () => {
+          const saved = await this.saveCheckpoint(checkpointKey, state);
+          state.revision = saved.revision;
+        };
+        // 执行断点已在 ToolNode 内结清队列。普通断点把插话并入原有路由写入，只推进一次 revision。
+        if (stepResolution.action.fromNodeId === 'tool' && !state.local?.commitExecutionBoundary) {
+          const inputs = await commitToolBatchInputs(state, result, saveRoute);
+          allEvents.push(...normalizeResultEvents(inputs));
+        } else {
+          await saveRoute();
+        }
         continue;
       }
 

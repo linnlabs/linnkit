@@ -87,6 +87,11 @@ describe('Graph 持久 Host 通知', () => {
         },
       },
       beforeCheckpointWrite({ events }) {
+        if (events.some(event => event.id === 'later-notice')) {
+          // 写入完成前，通知与插话都必须仍由各自的 Host 队列持有。
+          expect(scenario.notifications.claimed().map(item => item.id)).toEqual(['later-notice', 'start-notice']);
+          expect(scenario.steering.claimed().map(item => item.id)).toEqual(['steer']);
+        }
         if (notices(events).length) commits.push(events.map(event => event.id));
       },
     });
@@ -106,6 +111,7 @@ describe('Graph 持久 Host 通知', () => {
       [history.filter(e => e.type === 'tool_output')[1].id, 'later-notice', 'steer'],
     ]);
     expect(scenario.notifications.delivered().map(item => item.id)).toEqual(['later-notice', 'start-notice']);
+    expect(scenario.steering.delivered().map(item => item.id)).toEqual(['steer']);
     const calls = scenario.modelCalls();
     expect(calls).toHaveLength(3);
     const request = '<view>here</view>\n\n<user_request>\ninspect\n</user_request>';

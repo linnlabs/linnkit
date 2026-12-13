@@ -9,7 +9,7 @@ import { requireRuntimeEventSink } from '../graphLocal';
 import { appendWorkingHistory } from '../functions/appendWorkingHistory';
 import { notificationDrafts } from '../functions/notificationDrafts';
 
-export interface ClaimedPendingInputs {
+interface ClaimedPendingInputs {
   readonly events: RoutedRuntimeEvent[];
   confirm(): Promise<void>;
   release(): Promise<void>;
@@ -45,7 +45,7 @@ async function settleClaims(claims: PendingClaim[], outcome: 'confirm' | 'releas
 }
 
 /** 只有整批已结算且下一步能回到模型时才取用。两类消息共用这一次工具边界。 */
-export async function claimPendingInputs(
+async function claimPendingInputs(
   state: EngineState,
   result: NodeResult,
 ): Promise<ClaimedPendingInputs | undefined> {
@@ -69,7 +69,7 @@ export async function claimPendingInputs(
     if (steering && inputs.length) claims.push({ port: steering, ids: inputs.map(input => input.id) });
     if (!claims.length) return undefined;
     // Host 的取用可能是异步的。暂停/取消已经到达时还没有发布事实，条目仍能原样归还。
-    if (notifications && local.signal?.aborted) return undefined;
+    if (local.signal?.aborted) return undefined;
 
     const drafts = notices.length ? notificationDrafts(local, notices, 'mid_run') : [];
     const conversationId = readIdentity(local.conversationId, 'conversationId');
@@ -102,4 +102,22 @@ export async function claimPendingInputs(
   } finally {
     if (!published && claims.length) await settleClaims(claims, 'release');
   }
+}
+
+/** 由实际写入断点的一方取用和结清队列，避免节点返回时把尚未保存的插话当成已送达。 */
+export async function commitToolBatchInputs(
+  state: EngineState,
+  result: NodeResult,
+  commit: () => Promise<void>,
+): Promise<RoutedRuntimeEvent[]> {
+  const delivery = await claimPendingInputs(state, result);
+  try {
+    await commit();
+  } catch (error) {
+    await delivery?.release();
+    throw error;
+  }
+  // 落盘后确认失败不能归还，Host 需要用原 ID 和已提交的历史对账。
+  await delivery?.confirm();
+  return delivery?.events ?? [];
 }

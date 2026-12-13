@@ -71,7 +71,7 @@ import {
   type ToolCallOutcome,
 } from './toolNode.parallelGroup';
 import { isRunPauseSignal, RunRecoveryBlockedError } from '../definitions/runContinuation';
-import { claimPendingInputs } from './toolNode.pendingInputs';
+import { commitToolBatchInputs } from '../orchestration/commitToolBatchInputs';
 
 const logger = new Logger('ToolNode');
 
@@ -366,21 +366,11 @@ export class ToolNode implements GraphNode {
         });
         throw result.error;
       }
-      // 通知和插话只在整批结算、回到模型前送达，并与本次边界同一次提交。
-      const delivery = await claimPendingInputs(state, result);
-      if (delivery) {
-        result = { ...result, events: [...(result.events ?? []), ...delivery.events] };
-      }
-      try {
-        await commitToolBoundary(state, result);
-      } catch (error) {
-        if (delivery) await delivery.release();
-        throw error;
-      }
-      // 已提交后确认失败也不能释放，Host 用原 id 对账。
-      if (delivery) await delivery.confirm();
-      if (Array.isArray(result.events) && result.events.length > 0) {
-        events.push(...result.events);
+      events.push(...(result.events ?? []));
+      // 普通 Checkpointer 的提交点在 Graph 路由阶段，节点内不能替它取用或确认插话。
+      if (state.local?.commitExecutionBoundary) {
+        const inputs = await commitToolBatchInputs(state, result, () => commitToolBoundary(state, result));
+        events.push(...inputs);
       }
 
       if (result.kind === 'route' && result.nextNodeId === 'tool') {
