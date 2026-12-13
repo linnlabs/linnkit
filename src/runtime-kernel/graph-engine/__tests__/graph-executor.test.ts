@@ -470,7 +470,7 @@ describe('GraphExecutor - 核心单元测试', () => {
       expect(node.run).toHaveBeenCalled();
     });
 
-    it('应该正确合并 checkpoint 和 ephemeral 状态', async () => {
+    it('无 revision 的断点只在首次运行时合并 prime 初值，后续只沿用运行能力', async () => {
       vi.mocked(mockCheckpointer.load).mockResolvedValue({
         nodeId: 'test',
         local: { persistent: 'data', count: 1 },
@@ -478,20 +478,26 @@ describe('GraphExecutor - 核心单元测试', () => {
 
       await executor.prime('conv_1', { memory: { temp: 'data' }, count: 2 }, 'test');
 
+      const counts: unknown[] = [];
       const node: GraphNode = {
         id: 'test',
         run: vi.fn(state => {
-          expect(state.local?.count).toBe(2); // ephemeral 覆盖
-          expect(state.local?.persistent).toBe('data'); // persistent 保留
-          expect(state.local?.memory).toBeDefined(); // memory 存在
+          counts.push(state.local?.count);
+          expect(state.local?.persistent).toBe('data');
+          expect(state.local?.memory).toBeDefined();
           return Promise.resolve({ kind: 'yield', events: [] } satisfies NodeResult);
         }),
       };
 
       executor.registerNode(node);
       await executor.runUntilYield('conv_1');
+      vi.mocked(mockCheckpointer.load).mockResolvedValue({
+        nodeId: 'test',
+        local: { persistent: 'data', count: 3 },
+      });
+      await executor.runUntilYield('conv_1');
 
-      expect(node.run).toHaveBeenCalled();
+      expect(counts).toEqual([2, 3]);
     });
 
     it('同 checkpointKey 的并发 runUntilYield 应串行执行，避免 ephemeral/checkpoint 交错', async () => {

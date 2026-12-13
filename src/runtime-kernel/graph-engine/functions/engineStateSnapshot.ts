@@ -43,6 +43,15 @@ export const NON_CHECKPOINT_LOCAL_KEYS = [
   'toolContext',
 ] as const;
 
+/** 跨执行只保留断点无法重建的能力，端口和信号必须沿用原引用。 */
+export function pickExecutionCapabilities(local: Record<string, unknown>): Record<string, unknown> {
+  const capabilities: Record<string, unknown> = {};
+  for (const key of NON_CHECKPOINT_LOCAL_KEYS) {
+    if (Object.hasOwn(local, key)) capabilities[key] = local[key];
+  }
+  return capabilities;
+}
+
 export function sanitizeCheckpointLocal(
   local: EngineLocalState | Record<string, unknown> | undefined,
 ): EngineLocalState {

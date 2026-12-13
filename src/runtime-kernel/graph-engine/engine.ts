@@ -16,7 +16,7 @@ import {
   type GraphNode,
 } from './types';
 import { DEFAULT_MAX_STEPS, type RoutedRuntimeEvent } from '../../contracts';
-import { sanitizeCheckpointLocal } from './functions/engineStateSnapshot';
+import { pickExecutionCapabilities, sanitizeCheckpointLocal } from './functions/engineStateSnapshot';
 import { prepareGraphStep } from './functions/graphStepPreparation';
 import { normalizeResultEvents, resolveGraphStepResult } from './functions/graphStepResult';
 import { runGraphNodeWithTelemetry } from './orchestration/runGraphNodeWithTelemetry';
@@ -141,7 +141,10 @@ export interface GraphContinuationInput {
 
 export class GraphExecutor {
   private nodes: Map<string, GraphNode> = new Map();
-  private ephemeralLocals: Map<string, Record<string, unknown>> = new Map();
+  private ephemeralLocals = new Map<string, {
+    capabilities: Record<string, unknown>;
+    primed?: EngineState;
+  }>();
   private checkpointQueues: Map<string, Promise<void>> = new Map();
   private readonly config: Required<Pick<GraphExecutorConfig, 'maxSteps'>>;
   private readonly telemetryPort: TelemetryPort;
@@ -203,7 +206,6 @@ export class GraphExecutor {
         },
       } : local;
       const start = admitStartNotifications(initialLocal);
-      this.ephemeralLocals.set(checkpointKey, { ...start.local });
       await this.commitCheckpoint(checkpointKey, {
         nodeId,
         ...(this.executionCheckpointPort ? { executionStatus: 'ready' } : {}),
@@ -211,6 +213,7 @@ export class GraphExecutor {
         schemaVersion: ENGINE_STATE_SCHEMA_VERSION,
         local: sanitizeCheckpointLocal(start.local),
       });
+      this.ephemeralLocals.set(checkpointKey, { capabilities: pickExecutionCapabilities(start.local) });
       const result = await this.runUntilYieldQueued(
         checkpointKey,
         options.maxSteps ?? this.config.maxSteps,
@@ -235,7 +238,7 @@ export class GraphExecutor {
       if (current.executionStatus === 'yielded' || current.executionStatus === 'awaiting_user') {
         return { checkpoint: current, events: [], stepCount: 0 };
       }
-      this.ephemeralLocals.set(checkpointKey, input.capabilities);
+      this.ephemeralLocals.set(checkpointKey, { capabilities: pickExecutionCapabilities(input.capabilities) });
       try {
         return await this.runUntilYieldQueued(
           checkpointKey, current.local?.executorLocal?.maxSteps ?? this.config.maxSteps,
@@ -274,9 +277,6 @@ export class GraphExecutor {
       if (this.executionCheckpointPort && current.local?.executorLocal) {
         resumedLocal.executorLocal = { ...current.local.executorLocal };
       }
-      // 同一份合并结果同时进入 durable checkpoint 与本 execution 的 ephemeral local。
-      // 否则 runUntilYieldInternal 的 ephemeral overlay 会再次抹掉持久压缩进度。
-      this.ephemeralLocals.set(checkpointKey, resumedLocal);
       await this.commitCheckpoint(checkpointKey, {
         ...current,
         nodeId,
@@ -284,6 +284,7 @@ export class GraphExecutor {
         revision: currentRevision + 1,
         local: sanitizeCheckpointLocal(resumedLocal),
       });
+      this.ephemeralLocals.set(checkpointKey, { capabilities: pickExecutionCapabilities(resumedLocal) });
       const persistedMaxSteps = current.local?.executorLocal?.maxSteps;
       return this.runUntilYieldQueued(
         checkpointKey,
@@ -302,7 +303,6 @@ export class GraphExecutor {
   }
 
   async prime(checkpointKey: string, local: Record<string, unknown>, nodeId: string = 'user'): Promise<void> {
-    this.ephemeralLocals.set(checkpointKey, { ...(local || {}) });
     const state: EngineState = {
       nodeId,
       revision: 1,
@@ -310,6 +310,7 @@ export class GraphExecutor {
       local: sanitizeCheckpointLocal(local),
     };
     await this.checkpointer.save(checkpointKey, state);
+    this.ephemeralLocals.set(checkpointKey, { capabilities: pickExecutionCapabilities(local), primed: state });
   }
 
   async setNode(checkpointKey: string, nodeId: string, localPatch?: Record<string, unknown>): Promise<void> {
@@ -431,12 +432,21 @@ export class GraphExecutor {
     reportStepsUsed: (stepsUsed: number) => void,
     maxSteps: number,
   ): Promise<GraphRunResult> {
-    let state: EngineState = initialState;
-    const ephemeral = this.ephemeralLocals.get(checkpointKey) || {};
-    state = {
-      ...state,
-      schemaVersion: state.schemaVersion ?? ENGINE_STATE_SCHEMA_VERSION,
-      local: { ...(state.local || {}), ...ephemeral },
+    const ephemeral = this.ephemeralLocals.get(checkpointKey);
+    // prime 的初值只覆盖首次加载的同版断点（兼容无 revision 的后端）。
+    // 进入节点前就消费掉，避免 yield、暂停或异常后重试时复活已删除的字段。
+    const primed = ephemeral?.primed;
+    if (ephemeral && Object.keys(ephemeral.capabilities).length === 0) {
+      this.ephemeralLocals.delete(checkpointKey);
+    } else if (ephemeral?.primed) {
+      delete ephemeral.primed;
+    }
+    const primeLocal = initialState.revision === undefined || initialState.revision === primed?.revision
+      ? primed?.local : undefined;
+    let state: EngineState = {
+      ...initialState,
+      schemaVersion: initialState.schemaVersion ?? ENGINE_STATE_SCHEMA_VERSION,
+      local: { ...initialState.local, ...primeLocal, ...ephemeral?.capabilities },
     };
     if (this.executionCheckpointPort) {
       state.local = {

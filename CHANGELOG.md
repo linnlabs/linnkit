@@ -19,6 +19,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - With a plain `Checkpointer`, the graph now confirms mid-run user input only
   after `save` succeeds for the checkpoint containing it. A failed write returns
   the input to the Host queue with its original ID.
+- Repeated `runUntilYield` calls on the same `GraphExecutor` now read the
+  latest checkpoint. Startup values can no longer overwrite saved history or
+  restore fields a node has deleted.
 
 ---
 

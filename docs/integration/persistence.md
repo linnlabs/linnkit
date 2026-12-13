@@ -58,6 +58,14 @@ UI 历史应由 `events` 派生为可重建 read model。read model 可以与事
 
 ## 6. 最小验证
 
+### 在同一执行器上继续运行
+
+同一个 `GraphExecutor` 再次调用 `runUntilYield(checkpointKey)` 时，从最新断点读取历史、请求和节点写入的字段。
+`prime` 的初值只在第一次运行合并，若已用 `setNode` 推进断点版本，就直接使用新版本。
+事件出口、工具上下文、取消信号和待送达队列等临时能力只在内存中复用。运行结束后调用
+`clearCheckpoint` 可同时释放这些引用并清除对应断点。启用执行断点的 Host 应通过下文的
+`continueSession` 继续暂停的运行，通过 `resumeSession` 提交交互回复。
+
 ### 可恢复执行的显式接入
 
 `GraphExecutorConfig.executionCheckpointPort` 启用可恢复执行提交：Host 必须把 publisher
