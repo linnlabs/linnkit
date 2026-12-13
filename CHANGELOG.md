@@ -14,6 +14,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+---
+
+## [0.50.1] - 2026-12-13
+
 ### Fixed
 
 - With a plain `Checkpointer`, the graph now confirms mid-run user input only
@@ -22,6 +26,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Repeated `runUntilYield` calls on the same `GraphExecutor` now read the
   latest checkpoint. Startup values can no longer overwrite saved history or
   restore fields a node has deleted.
+
+### Changed
+
+- `npm run typecheck` now checks tests and fixtures under `src/`. The
+  contributor guide lists the full pre-release checks and what each covers.
 
 ---
 
