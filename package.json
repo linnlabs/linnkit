@@ -1,6 +1,6 @@
 {
   "name": "@linnlabs/linnkit",
-  "version": "0.49.1",
+  "version": "0.50.0",
   "type": "module",
   "description": "A fine-grained context engineering framework for Agent applications — control every token sent to the model, with clear run lifecycle, audit records, and testable protocol boundaries.",
   "license": "MIT",
@@ -113,7 +113,7 @@
     "esbuild": "0.28.1"
   },
   "linnkit": {
-    "phase": "development (0.44.0 — mid-run user input between tool batches)",
+    "phase": "development (0.50.0 — persistent Host notifications)",
     "sourceOfTruth": "CHANGELOG.md",
     "notes": [
       "子入口 ./runtime-kernel/events 是 browser-safe slim seam：仅暴露 events governance 纯函数，禁止扩展任何 Node-only 依赖（如 node:async_hooks / crypto / fs）",

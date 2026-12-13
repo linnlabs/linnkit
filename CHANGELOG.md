@@ -14,6 +14,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+---
+
+## [0.50.0] - 2026-12-13
+
 ### Added
 
 - Persistent Host notifications at run start and between tool batches. Register
