@@ -13,6 +13,7 @@
 
 import { BaseContextProvider, MessageProcessingState, ProviderContext, ProviderResult } from './base';
 import type { AiMessage } from '../../../../../contracts';
+import { isCurrentRunSupplement } from '../../../../shared/fences/hostNotification';
 import {
   DEFAULT_MUST_KEEP_POLICY,
   findMatchingTruncationRule,
@@ -175,10 +176,8 @@ export class AgentCoreContextProvider extends BaseContextProvider {
       return index === latestUserInputIndex;
     }
 
-    // 规则2b: 本轮运行中途收到的插话和起点输入同等重要；更早运行里的插话按历史文本处理。
-    if (msg.type === 'user_steer') {
-      return latestUserInputIndex !== -1 && index > latestUserInputIndex;
-    }
+    if (isCurrentRunSupplement(msg, index, latestUserInputIndex)) return true;
+    if (msg.type === 'user_steer') return false;
     
     const fenceKind = msg.metadata?.fenceKind;
     if (fenceKind && this.mustKeepPolicy.alwaysKeepFenceKinds.includes(fenceKind)) {

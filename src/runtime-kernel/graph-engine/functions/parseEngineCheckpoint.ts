@@ -4,6 +4,7 @@ import {
   ContextUsageSnapshot, RunIdSchema, RuntimeEvent, SerializableJsonRecord, ToolCallIdSchema,
 } from '../../../contracts';
 import { ENGINE_STATE_SCHEMA_VERSION, type EngineState } from '../types';
+import { NON_CHECKPOINT_LOCAL_KEYS } from './engineStateSnapshot';
 
 const counter = z.number().int().nonnegative();
 const executor = z.object({
@@ -56,9 +57,7 @@ const checkpoint = z.object({
 /** 存储边界先验证数据形态，再验证 framework 字段；Host 不复制或断言 Graph 内部协议。 */
 export function parseEngineCheckpoint(value: unknown): EngineState {
   const result = checkpoint.parse(SerializableJsonRecord.parse(value));
-  for (const key of ['memory', 'signal', 'toolContext', 'runtimeEventSink', 'runtimeEventCommitPort',
-    'runtimeFailureFactSink', 'summarizationCallbacks', 'commitExecutionBoundary', 'toolRecoveryPort',
-    'pendingUserInputPort']) {
+  for (const key of NON_CHECKPOINT_LOCAL_KEYS) {
     if (result.local && Object.hasOwn(result.local, key)) {
       throw new Error(`Checkpoint must not contain execution capability: ${key}`);
     }

@@ -29,6 +29,8 @@ export function userInputText(event: Extract<RuntimeEvent, { type: 'user_input' 
 
 function describe(event: RuntimeEvent, max: number): string {
   switch (event.type) {
+    case 'context_injection':
+      return `notification ${event.fence_kind} ${event.delivery} ${clip(event.content, max)}`;
     case 'user_input':
       return `${event.delivery === 'mid_run' ? 'steer' : 'user'} ${clip(userInputText(event), max)}`;
     case 'thought':

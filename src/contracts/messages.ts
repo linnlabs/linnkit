@@ -9,6 +9,7 @@ import {
 import { FinalAnswerCompletionReason } from './final-answer';
 import { SerializableJsonValue } from './json';
 import { AssistantReplayParts, ProviderContinuations } from './provider-continuation';
+import { HostNotificationOrigin } from './context-injection';
 
 export const ToolCallWire = z
   .object({
@@ -112,6 +113,7 @@ export const PersistentMetadata = z
     fenceKind: z.string().optional(),
     fenceAttrs: z.record(z.string(), z.unknown()).optional(),
     fencePlacement: z.string().optional(),
+    hostNotification: HostNotificationOrigin.optional(),
   })
   .passthrough();
 

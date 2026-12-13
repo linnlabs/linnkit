@@ -19,6 +19,7 @@ import type {
   FenceRegistry,
 } from '../../../shared/fences';
 import { CONTEXT_CHECKPOINT_ROOT_SYSTEM_GUARD } from '../../../features/context-compaction';
+import { isHostNotification } from '../../../shared/fences/hostNotification';
 
 export interface BaseAgentTaskOptions {
   fenceRegistry?: FenceRegistry;
@@ -52,7 +53,7 @@ export abstract class BaseAgentTask implements IAgentTask {
 
   buildMessages(request: AgentProfileRequest, history: AiMessage[]): AiMessage[] {
     const messages: AiMessage[] = [];
-    const fenceMessages = this.createFenceMessages(request.fences ?? []);
+    const fenceMessages = this.createFenceMessages(request.fences ?? [], history);
 
     const systemPrompt = this.getSystemPrompt(request);
     if (systemPrompt && systemPrompt.trim()) {
@@ -110,7 +111,7 @@ export abstract class BaseAgentTask implements IAgentTask {
     };
   }
 
-  private createFenceMessages(fences: FenceInjection[]): Record<FencePlacement, AiMessage[]> {
+  private createFenceMessages(fences: FenceInjection[], history: AiMessage[]): Record<FencePlacement, AiMessage[]> {
     const grouped: Record<FencePlacement, AiMessage[]> = {
       'after-system': [],
       'before-current-user': [],
@@ -127,6 +128,13 @@ export abstract class BaseAgentTask implements IAgentTask {
     }
 
     for (const fence of fences) {
+      // Host 用原始请求和持久历史重建时，同一通知只能从事实回放，不能再作为普通围栏合进用户原话。
+      if (fence.notificationId !== undefined) {
+        if (!history.some(message => message.id === fence.notificationId && isHostNotification(message))) {
+          throw new Error(`Notification "${fence.notificationId}" must be admitted before building context.`);
+        }
+        continue;
+      }
       const descriptor = this.fenceRegistry.get(fence.kind);
       if (!descriptor) {
         throw new Error(`Fence kind "${fence.kind}" is not registered.`);

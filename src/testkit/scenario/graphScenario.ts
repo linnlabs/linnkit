@@ -6,6 +6,7 @@ import {
 } from '../../contracts';
 import { convertEventsToAiMessages } from '../../context-manager/profiles/agent/utils/eventConverter';
 import { formatAgentLlmMessages } from '../../context-manager/shared/MessageFormatter';
+import type { FenceRegistry } from '../../context-manager/shared/fences';
 import {
   GraphAgentExecutor,
   GraphExecutor,
@@ -23,6 +24,7 @@ import {
   type GraphAgentExecutorDependencies,
   type GraphExecutorContextBuilder,
   type ObservationPreviewPort,
+  type PendingNotification,
   type PendingUserInput,
   type ToolExecutionContext,
 } from '../../runtime-kernel';
@@ -32,7 +34,10 @@ import {
   type ScriptedInferenceScript,
   type ScriptedLlmCall,
 } from '../agent-harness/scriptedInferenceHarness';
-import { createPendingUserInputQueue, type PendingUserInputQueue } from './pendingUserInputQueue';
+import {
+  createPendingNotificationQueue, createPendingUserInputQueue,
+  type PendingNotificationQueue, type PendingUserInputQueue,
+} from './pendingDeliveryQueue';
 import { routingIdentityOf } from './runtimeEventRecorder';
 import {
   createScriptedToolRuntime,
@@ -59,6 +64,8 @@ export interface GraphScenarioOptions {
   maxSteps?: number;
   /** 默认用 Agent profile 把历史转成模型消息（与插话、工具分组的真实格式一致）。 */
   contextBuilder?: GraphExecutorContextBuilder;
+  /** Graph 在送达前检查围栏，默认上下文构建器用同一份注册表回放。 */
+  fenceRegistry?: FenceRegistry;
   observationPreview?: ObservationPreviewPort;
   tokenizer?: GraphAgentExecutorDependencies['tokenizer'];
   /** 写断点前调用；抛错即模拟存储失败。`events` 是这次边界要一起落盘的事实。 */
@@ -84,6 +91,7 @@ export interface GraphScenarioRun {
   readonly error?: unknown;
   /** 运行停下时还没送达、被 Host 收回的插话（按提交顺序）。 */
   readonly undeliveredSteers: readonly PendingUserInput[];
+  readonly undeliveredNotifications: readonly PendingNotification[];
 }
 
 export interface GraphScenario {
@@ -91,6 +99,7 @@ export interface GraphScenario {
   readonly model: ScriptedInferenceHarness;
   readonly tools: ScriptedToolRuntime;
   readonly steering: PendingUserInputQueue;
+  readonly notifications: PendingNotificationQueue;
   /** 全部运行在实时通道上发布的事件（含流式进度）。 */
   readonly live: RoutedRuntimeEvent[];
   /** 开始一次新运行；会话里之前运行的持久历史自动带上。 */
@@ -99,6 +108,8 @@ export interface GraphScenario {
   continue(): Promise<GraphScenarioRun>;
   /** 给当前（或下一次）运行提交插话，返回插话 id。 */
   steer(content: string, options?: { id?: string }): string;
+  /** 提交到下一个工具批次边界。运行起点的通知通过 request.fences 传入。 */
+  notify: PendingNotificationQueue['submit'];
   /** 请求暂停当前运行（下一个安全边界停下，可 `continue()`）。 */
   pause(): void;
   /** 取消当前运行。 */
@@ -124,12 +135,6 @@ interface RunContext {
   open: boolean;
 }
 
-const defaultContextBuilder: GraphExecutorContextBuilder = {
-  async build({ history }) {
-    return { llmMessages: formatAgentLlmMessages(convertEventsToAiMessages(history)) };
-  },
-};
-
 const passthroughPreview: ObservationPreviewPort = {
   async truncateObservation(params) {
     return { truncated: false, preview: params.text };
@@ -148,6 +153,7 @@ export function createGraphScenario(options: GraphScenarioOptions): GraphScenari
   const model = createScriptedInferenceHarness(options.model);
   const tools = createScriptedToolRuntime(options.tools ?? {});
   const steering = createPendingUserInputQueue();
+  const notifications = createPendingNotificationQueue();
   const checkpointer = new MemoryCheckpointer();
   const eventStore = new MemoryEventStore();
   const nextEventStoreId = createMonotonicEventStoreIdFactory();
@@ -160,7 +166,13 @@ export function createGraphScenario(options: GraphScenarioOptions): GraphScenari
   const reasoner = new GraphAgentExecutor({
     llmCaller: model.getLlmCaller(),
     toolRuntime: tools,
-    contextBuilder: options.contextBuilder ?? defaultContextBuilder,
+    contextBuilder: options.contextBuilder ?? {
+      async build({ history }) {
+        return { llmMessages: formatAgentLlmMessages(convertEventsToAiMessages(history), {
+          fenceRegistry: options.fenceRegistry,
+        }) };
+      },
+    },
     ...(options.tokenizer ? { tokenizer: options.tokenizer } : {}),
   });
   const graph = new GraphExecutor(checkpointer, {
@@ -236,6 +248,10 @@ export function createGraphScenario(options: GraphScenarioOptions): GraphScenari
       toolContext,
       runtimeEventSink: run.sink,
       pendingUserInputPort: steering.port,
+      ...(options.fenceRegistry ? {
+        notificationFenceRegistry: options.fenceRegistry,
+        pendingNotificationPort: notifications.port,
+      } : {}),
     };
   }
 
@@ -270,6 +286,7 @@ export function createGraphScenario(options: GraphScenarioOptions): GraphScenari
       status,
       ...(error !== undefined ? { error } : {}),
       undeliveredSteers: steering.drain(),
+      undeliveredNotifications: notifications.drain(),
     };
   }
 
@@ -287,6 +304,7 @@ export function createGraphScenario(options: GraphScenarioOptions): GraphScenari
     model,
     tools,
     steering,
+    notifications,
     live,
 
     async start(input) {
@@ -336,6 +354,7 @@ export function createGraphScenario(options: GraphScenarioOptions): GraphScenari
     },
 
     steer: (content, steerOptions) => steering.submit(content, steerOptions),
+    notify: notifications.submit,
 
     pause() {
       if (!current) throw new Error('[graphScenario] 当前没有运行可以暂停');

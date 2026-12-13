@@ -12,6 +12,7 @@ exports[`src/agent/testkit public exports snapshot > exposes the documented test
   "createGraphScenario",
   "createMockTelemetryPort",
   "createMockTokenizerPort",
+  "createPendingNotificationQueue",
   "createPendingUserInputQueue",
   "createReplayHarness",
   "createRunSupervisorHarness",

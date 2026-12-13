@@ -5,6 +5,8 @@ import type {
   RuntimeResourceRef,
 } from '../../contracts';
 import type { FenceRegistry } from './fences';
+import { requireNotificationFence } from '../../contracts/context-injection';
+import { isHostNotification } from './fences/hostNotification';
 import type { ChatMessage } from './contracts/chatLineMessage';
 import { Logger } from '../../shared/logger';
 
@@ -122,6 +124,13 @@ class MessageFormatter {
         return { role: 'user', content };
       case 'context_injection': {
         const fenceKind = metadata?.fenceKind;
+        if (isHostNotification(message)) {
+          if (!fenceKind) throw new Error('Host notification requires metadata.fenceKind.');
+          const fence = requireNotificationFence(fenceKind, fenceRegistry?.get(fenceKind));
+          const body = fence.formatter(content, metadata?.fenceAttrs ?? {});
+          // 外层标记由框架固定，Host 只负责内部格式。适配器必须保留与 tool_result 的边界。
+          return { role: 'user', content: `<system-notification source="host">\n${body}\n</system-notification>` };
+        }
         if (!fenceKind) {
           logger.warn('context_injection missing metadata.fenceKind, skipping');
           return null;

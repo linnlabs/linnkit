@@ -3,8 +3,8 @@ import { graph, childRuns, type telemetry, type tools } from '@linnlabs/linnkit/
 import type { RuntimeEvent } from '@linnlabs/linnkit/contracts';
 import type { CanonicalInferencePort } from '@linnlabs/linnkit/ports';
 import type {} from '@linnlabs/linnkit/runtime-kernel/events';
-import type {} from '@linnlabs/linnkit/context-manager';
-import type {} from '@linnlabs/linnkit/testkit';
+import type { FenceInjection, FenceRegistry } from '@linnlabs/linnkit/context-manager';
+import { createPendingNotificationQueue } from '@linnlabs/linnkit/testkit';
 import type {} from '@linnlabs/linnkit/quickstart';
 
 // 模拟装包后的 Host：namespace 内的 class 必须同时保留值与实例类型。
@@ -18,6 +18,19 @@ const storedCheckpoint: graph.EngineState = graph.parseEngineCheckpoint({
   local: { executorLocal: { stepCount: 2, maxSteps: 20 } },
 });
 void storedCheckpoint;
+
+// 同一个注册表能跨入口交给 Graph，队列重投沿用起点的事实身份。
+declare const registry: FenceRegistry;
+const queue = createPendingNotificationQueue();
+const notice = { kind: 'availability', content: 'offline' };
+const fence: FenceInjection = { ...notice, notificationId: queue.submit(notice) };
+const capabilities: graph.GraphContinuationInput['capabilities'] = {
+  notificationFenceRegistry: registry, pendingNotificationPort: queue.port,
+};
+void fence;
+void capabilities;
+// @ts-expect-error 通知种类由 Host 提供，不能只传用户原文。
+queue.submit({ content: 'missing kind' });
 
 // 泛型 parent context 必须贯穿 child-run 调用，不能退化为未检查的值。
 interface ParentContext extends tools.ToolExecutionContext {

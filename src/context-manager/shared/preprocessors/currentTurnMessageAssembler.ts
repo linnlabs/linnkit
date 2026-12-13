@@ -1,5 +1,6 @@
 import type { AiMessage } from '../../../contracts';
 import type { FenceDescriptor, FenceRegistry } from '../fences';
+import { isHostNotification } from '../fences/hostNotification';
 import { BasePreprocessor, type PreprocessorContext, type PreprocessorResult } from './base';
 import { PREPROCESSOR_PRIORITY } from './priority';
 
@@ -185,7 +186,8 @@ function collectAdjacentFences(params: {
     index += params.direction
   ) {
     const message = params.messages[index];
-    if (message.type !== 'context_injection') {
+    // 起点通知即使紧邻用户请求也有独立的持久身份，不能拼进用户原文。
+    if (message.type !== 'context_injection' || isHostNotification(message)) {
       break;
     }
 

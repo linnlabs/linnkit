@@ -17,6 +17,7 @@ type TypedEvent = {
 export type RuntimeEventUiProjectionKind =
   | 'hidden'
   | 'user_input'
+  | 'context_injection'
   | 'thought'
   | 'final_answer'
   | 'final_answer_chunk'
@@ -182,6 +183,8 @@ export function getRuntimeEventUiProjectionKind(
   switch (event.type) {
     case 'user_input':
       return 'user_input';
+    case 'context_injection':
+      return 'context_injection';
     case 'thought':
       return 'thought';
     case 'final_answer':
@@ -311,6 +314,7 @@ export function describeRuntimeEventLifecycle(
       case 'context_usage_snapshot':
       case 'run_execution_metrics':
       case 'history_summary':
+      case 'context_injection':
         return 'event_bus_sse';
       case 'user_input':
         // 起点输入由客户端自己先显示；只有运行中途送达的插话需要实时告知客户端。

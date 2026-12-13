@@ -1,18 +1,12 @@
 import type { AgentContextInjection } from '../../../ports';
+import { FENCE_KIND_PATTERN, type FencePolicy } from '../../../contracts/context-injection';
 
-export type FenceLlmRole = 'user' | 'system';
-export type FencePlacement =
-  | 'after-system'
-  | 'before-current-user'
-  | 'after-current-user'
-  | 'after-last-tool-result';
-export type FenceLifetime = 'turn-only' | 'persisted';
+export type FenceLlmRole = FencePolicy['llmRole'];
+export type FencePlacement = FencePolicy['placement'];
+export type FenceLifetime = FencePolicy['lifetime'];
 
-export interface FenceDescriptor {
+export interface FenceDescriptor extends FencePolicy {
   kind: string;
-  llmRole: FenceLlmRole;
-  placement: FencePlacement;
-  lifetime: FenceLifetime;
   mustKeep?: boolean;
   maxBudgetFraction?: number;
   formatter: (content: string, attrs: Record<string, unknown>) => string;
@@ -25,8 +19,6 @@ export interface FenceRegistry {
   get(kind: string): FenceDescriptor | undefined;
   list(): FenceDescriptor[];
 }
-
-const FENCE_KIND_PATTERN = /^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/;
 
 class DefaultFenceRegistry implements FenceRegistry {
   private readonly descriptors = new Map<string, FenceDescriptor>();

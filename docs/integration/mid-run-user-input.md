@@ -5,6 +5,9 @@
 > **Key exports** · `PendingUserInput` / `PendingUserInputPort` from `@linnlabs/linnkit/runtime-kernel`（graph 命名空间）；`user_input.delivery`、`AiMessage` 类型 `user_steer` from `@linnlabs/linnkit/contracts`。
 > **Related** · [`persistence.md`](./persistence.md) · [`context-fences.md`](./context-fences.md) · [`run-supervisor.md`](./run-supervisor.md)
 
+本端口只接收用户发言。Host 产生的状态变化请走[持久系统通知](./host-notifications.md)。
+两种条目同时到达时，Graph 先写本批工具结果，再写通知，最后写插话，并在同一个工具边界确认。
+
 ## 1. 什么时候送达
 
 一批工具全部结算完、即将回到模型之前。批次里的工具照常执行，正在执行的工具不被打断，
@@ -52,7 +55,7 @@ interface PendingUserInputPort {
 ## 3. 上下文里的形态
 
 - 事件层仍是 `user_input`，Host 的时间线投影、搜索等按普通用户消息处理即可。
-- 进入上下文时投影为 `AiMessage` 类型 `user_steer`（role `user`），发给模型时是一条紧跟在工具结果之后的普通用户消息。
+- 进入上下文时投影为 `AiMessage` 类型 `user_steer`（role `user`），发给模型时是工具结果之后的普通用户消息。同批有 Host 通知时，插话排在通知之后。
 - “当前轮从哪里开始”仍以运行起点的 `user_input` 为准：当前轮 fence 的合并与过期清理、工具历史分组、
   工作记忆的当前轮保护都不受插话影响。
 - 本次运行里的插话和起点消息一样是核心上下文，压缩时不会被替换；更早运行里的插话按历史用户文本处理。

@@ -30,6 +30,7 @@ import {
 import { RuntimeResourceRefs } from './resource-ref';
 import { SubRunTracePayload, validateSubRunTracePayloadSemantics } from './sub-run-trace-payload';
 import { ContextUsageSnapshot } from './token-usage';
+import { ContextInjectionPayload } from './context-injection';
 
 export const BaseSSEEvent = z.object({
   id: RuntimeEventIdSchema,
@@ -80,6 +81,9 @@ export const SSEUserInputEvent = BaseSSEEvent.extend({
 });
 
 export type SSEUserInputEvent = z.infer<typeof SSEUserInputEvent>;
+
+export const SSEContextInjectionEvent = BaseSSEEvent.extend(ContextInjectionPayload.shape);
+export type SSEContextInjectionEvent = z.infer<typeof SSEContextInjectionEvent>;
 
 export const SSEThoughtEvent = BaseSSEEvent.extend({
   type: z.literal('thought'),
@@ -305,6 +309,7 @@ export type SSESummarizationErrorEvent = z.infer<typeof SSESummarizationErrorEve
 export const SSEEvent = z
   .discriminatedUnion('type', [
     SSEUserInputEvent,
+    SSEContextInjectionEvent,
     SSEThoughtEvent,
     SSEFinalAnswerChunkEvent,
     SSEFinalAnswerResetEvent,
@@ -391,6 +396,11 @@ export function runtimeEventToSSEEvent(event: RuntimeEvent): SSEEvent | null {
   const base = toBaseSSEEvent(event);
 
   switch (event.type) {
+    case 'context_injection':
+      return {
+        ...base, type: event.type, source: event.source, delivery: event.delivery,
+        fence_kind: event.fence_kind, content: event.content, attrs: event.attrs,
+      };
     case 'user_input':
       // 只有插话需要实时送到客户端；起点输入客户端已经有了。
       return event.delivery === 'mid_run'

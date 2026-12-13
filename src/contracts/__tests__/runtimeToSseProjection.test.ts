@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import type { SSEEvent } from '../index';
 import {
   RuntimeEvent,
+  createContextInjectionEvent,
   createContextUsageSnapshotEvent,
   createErrorEvent,
   createFinalAnswerChunkEvent,
@@ -464,6 +465,25 @@ describe('runtimeEventToSSEEvent', () => {
     const runtimeEvent = createUserInputEvent('user_evt', 'conv_1', 'turn_1', 'hello');
 
     expect(runtimeEventToSSEEvent(runtimeEvent)).toBeNull();
+  });
+
+  it.each(['run_start', 'mid_run'] as const)('Host 通知保留 %s 和正式身份，不能降级成用户输入', delivery => {
+    const event = createContextInjectionEvent('notice', 'conv', 'turn', {
+      fence_kind: 'availability', content: 'offline', attrs: { level: 2 }, delivery,
+    });
+    const projected = expectValidSSE(event);
+    expect(projected).toMatchObject({
+      type: 'context_injection', source: 'host', id: 'notice', delivery,
+      fence_kind: 'availability', content: 'offline', attrs: { level: 2 },
+    });
+    for (const invalid of [
+      { source: 'user' }, { source: 'tool' }, { delivery: undefined }, { delivery: 'later' },
+      { fence_kind: 'bad kind' }, { attrs: { value: () => 'not JSON' } }, { content: ' ' },
+    ]) {
+      expect(validateSSEEvent({ ...projected, ...invalid }).success).toBe(false);
+      expect(RuntimeEvent.safeParse({ ...event, ...invalid }).success).toBe(false);
+    }
+    expect(RuntimeEvent.safeParse({ ...event, ephemeral: true }).success).toBe(false);
   });
 
   it('运行中途送达的用户输入投影为 user_input，只带用户原文', () => {

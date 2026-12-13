@@ -15,6 +15,19 @@ import { type ConversationMemoryPort } from './provider-sidecar';
 
 export function applyRuntimeEventToMemory(event: RuntimeEvent, memory: ConversationMemoryPort): void {
   switch (event.type) {
+    case 'context_injection':
+      // 只从正式事实建立来源标记。工具即使返回相同标签，仍只会进入工具结果分支。
+      memory.appendMessage({
+        id: event.id, role: 'user', type: 'context_injection',
+        content: event.content, timestamp: event.timestamp,
+        metadata: {
+          fenceKind: event.fence_kind,
+          fenceAttrs: event.attrs,
+          fencePlacement: event.delivery === 'run_start' ? 'after-current-user' : 'after-last-tool-result',
+          hostNotification: { source: event.source, delivery: event.delivery },
+        },
+      });
+      break;
     case 'user_input': {
       if (event.delivery === 'mid_run') {
         // 插话是普通的用户话语，但不能成为“当前轮”的起点；上下文治理只认运行起点的 user_input。

@@ -28,13 +28,15 @@ export function cloneEngineStateValue<T>(value: T): T {
   return value;
 }
 
-const NON_CHECKPOINT_LOCAL_KEYS = [
+export const NON_CHECKPOINT_LOCAL_KEYS = [
   'memory',
   'runtimeEventSink',
   'runtimeEventCommitPort',
   'commitExecutionBoundary',
   'toolRecoveryPort',
   'pendingUserInputPort',
+  'pendingNotificationPort',
+  'notificationFenceRegistry',
   'runtimeFailureFactSink',
   'signal',
   'summarizationCallbacks',

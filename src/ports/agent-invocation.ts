@@ -4,12 +4,14 @@ import type { AiMessage, ReasoningEffort, RuntimeResourceRef } from '../contract
  * Host 注入的一段结构化 Agent 上下文。
  *
  * 中文备注：
- * - runtime 只负责把注入透传给 context pipeline，不解释 kind 的产品语义；
+ * - runtime 将有通知身份的条目写成事实，其余透传给 context pipeline，不解释 kind 的产品语义；
  * - formatter、placement 与 lifetime 仍由 Host 注册的 FenceDescriptor 决定。
  */
 export interface AgentContextInjection {
   kind: string;
   content: string;
+  /** 显式指定时由 Graph 在运行起点写为持久通知，普通围栏仍只在构建上下文时展开。 */
+  notificationId?: string;
   attrs?: Record<string, unknown>;
   metadata?: Record<string, unknown>;
 }

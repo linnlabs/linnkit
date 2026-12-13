@@ -4,7 +4,7 @@ import type { EngineState } from '../../types';
 import type { PendingUserInput, PendingUserInputPort } from '../../definitions/pendingUserInput';
 import { RunPauseRequested } from '../../definitions/runContinuation';
 import type { ObservationPreviewPort, ToolRuntimePort } from '../../../tools/ports';
-import { createPendingUserInputQueue, createRuntimeEventRecorder } from '../../../../testkit';
+import { createPendingNotificationQueue, createPendingUserInputQueue, createRuntimeEventRecorder } from '../../../../testkit';
 import { ToolCallIdSchema, type RuntimeEvent } from '../../../../contracts';
 
 function call(id: string, name: string) {
@@ -120,6 +120,50 @@ describe('ToolNode 运行中插话', () => {
 
     expect(port.claim).not.toHaveBeenCalled();
     expect(historyTypes(state)).not.toContain('user_input:mid_run');
+  });
+
+  it.each(['yield_after_batch', 'no_steps'])('%s 时，待送达的通知仍留在 Host', async mode => {
+    const queue = createPendingNotificationQueue();
+    queue.submit({ kind: 'access', content: 'changed' });
+    const claim = vi.spyOn(queue.port, 'claim');
+    const state = createState({ remainingSteps: mode === 'no_steps' ? 0 : 1, commit: async () => {} });
+    state.local = {
+      ...state.local, pendingNotificationPort: queue.port,
+      ...(mode === 'yield_after_batch' ? { toolBatchCompletionMode: mode } : {}),
+    };
+    await node.run(state);
+    expect(claim).not.toHaveBeenCalled();
+    expect(queue.pending()).toHaveLength(1);
+  });
+
+  it('缺少工具边界提交能力时不提前确认通知', async () => {
+    const queue = createPendingNotificationQueue();
+    queue.submit({ kind: 'access', content: 'changed' });
+    const state = createState({});
+    state.local = { ...state.local, pendingNotificationPort: queue.port };
+    await expect(node.run(state)).rejects.toThrow(/ExecutionCheckpointPort/);
+    expect(queue.pending()).toHaveLength(1);
+  });
+
+  it('插话发布失败时两边同时释放，不能只归还最后一个端口', async () => {
+    const queue = createPendingNotificationQueue();
+    queue.submit({ kind: 'access', content: 'changed' });
+    const port = createPort([{ id: 'steer', content: 'stop' }]);
+    const state = createState({ port, commit: async () => {} });
+    const recorder = createRuntimeEventRecorder({ conversationId: 'conv_steer', runId: 'run_steer' });
+    state.local = {
+      ...state.local, pendingNotificationPort: queue.port,
+      notificationFenceRegistry: { get: () => ({ lifetime: 'persisted', llmRole: 'user', placement: 'after-current-user' }) },
+      runtimeEventSink: (event, source) => {
+        if (event.type === 'user_input') throw new Error('publish failed');
+        return recorder.sink(event, source);
+      },
+    };
+    await expect(node.run(state)).rejects.toThrow('publish failed');
+    expect(queue.pending()).toHaveLength(1);
+    expect(port.queue.pending()).toHaveLength(1);
+    expect(historyTypes(state)).not.toContain('context_injection');
+    recorder.close();
   });
 
   it('暂停信号到达后不取用', async () => {

@@ -71,7 +71,7 @@ import {
   type ToolCallOutcome,
 } from './toolNode.parallelGroup';
 import { isRunPauseSignal, RunRecoveryBlockedError } from '../definitions/runContinuation';
-import { claimPendingUserInputs } from './toolNode.pendingUserInput';
+import { claimPendingInputs } from './toolNode.pendingInputs';
 
 const logger = new Logger('ToolNode');
 
@@ -333,6 +333,10 @@ export class ToolNode implements GraphNode {
   }
 
   async run(state: EngineState): Promise<NodeResult> {
+    // 普通 Checkpointer 要到节点返回后才保存，无法在这里确认通知和工具边界已经共同提交。
+    if (state.local?.pendingNotificationPort && !state.local.commitExecutionBoundary) {
+      throw new Error('pendingNotificationPort requires an ExecutionCheckpointPort.');
+    }
     assertExecutionIntentsArePending(state);
     const events: RoutedRuntimeEvent[] = [];
 
@@ -362,20 +366,19 @@ export class ToolNode implements GraphNode {
         });
         throw result.error;
       }
-      // 插话只在整批结算、回到模型前送达，并与本次边界同一次提交。
-      const steering = await claimPendingUserInputs(state, result);
-      if (steering) {
-        result = { ...result, events: [...(result.events ?? []), ...steering.events] };
-        try {
-          await commitToolBoundary(state, result);
-        } catch (error) {
-          await steering.release();
-          throw error;
-        }
-        await steering.confirm();
-      } else {
-        await commitToolBoundary(state, result);
+      // 通知和插话只在整批结算、回到模型前送达，并与本次边界同一次提交。
+      const delivery = await claimPendingInputs(state, result);
+      if (delivery) {
+        result = { ...result, events: [...(result.events ?? []), ...delivery.events] };
       }
+      try {
+        await commitToolBoundary(state, result);
+      } catch (error) {
+        if (delivery) await delivery.release();
+        throw error;
+      }
+      // 已提交后确认失败也不能释放，Host 用原 id 对账。
+      if (delivery) await delivery.confirm();
       if (Array.isArray(result.events) && result.events.length > 0) {
         events.push(...result.events);
       }

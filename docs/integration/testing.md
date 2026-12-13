@@ -28,6 +28,7 @@ host application-layer test（产品级）：跟 linnkit 没关系
 | `createScriptedInferenceHarness` | 脚本化 canonical inference port：回合表或按请求决定回合的函数；`assertCall` 可异步，用来断言请求或在这次调用进行中触发动作；`getInferencePort()` 交给 Host 自己的装配 |
 | `createScriptedToolRuntime` | 按名字写工具脚本，得到真实 `ToolRuntimePort`；返回 `{ error }` 是工具报错，抛错是端口失败 |
 | `createPendingUserInputQueue` | 内存版 `PendingUserInputPort`（submit / withdraw / drain） |
+| `createPendingNotificationQueue` | [持久系统通知](./host-notifications.md) 的内存版 `PendingNotificationPort`，可按 ID 跟踪取用、确认和归还 |
 | `createRuntimeEventRecorder` | 正式 `EventSequencer + EventBus + RuntimeEventPublisher` 发布链，并按顺序记下总线事件 |
 | `formatRuntimeTimeline` / `formatModelMessages` | 把事件 / 一次模型调用的消息写成一行一个的可读时间线，用于整体断言和失败现场 |
 | `validateSteeringInvariants` / `assertSteeringInvariants` | 运行中插话的 5 条不变量（S1–S5），按模型实际收到的消息判断 |
@@ -78,6 +79,7 @@ await scenario.assertInvariants();                // 插话不变量 + 历史 id
 
 - 运行结果以状态返回（`yielded / awaiting_user / paused / cancelled / failed`），失败不打断测试，适合随机组合；`undeliveredSteers` 是运行停下时 Host 收回的插话。
 - `pause()` 后用 `continue()` 从断点继续；`beforeCheckpointWrite` 抛错即模拟存储失败；`history` 选项预置会话里已有的历史。
+- 测试通知时传 `fenceRegistry`。用 `request.fences` 的 `notificationId` 测起点，`scenario.notify()` 测工具批次之间的送达，`undeliveredNotifications` 返回未送达的条目。
 - 默认用 Agent profile 把历史转成模型消息；需要特殊 Prompt 或 `outputProcessor` 时传 `contextBuilder`。
 - Host 有自己的运行装配（持久化、实时通道、插话登记）时，用 `getInferencePort()`、`createScriptedToolRuntime()` 和 `assertSteeringInvariants()` 接进自己的第二层 harness，不必复制这些脚本。
 

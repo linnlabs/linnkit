@@ -22,6 +22,7 @@ export { ENGINE_STATE_SCHEMA_VERSION } from './types';
 export { RunPauseRequested, RunRecoveryBlockedError, isRunPauseSignal } from './definitions/runContinuation';
 export type { ExecutionCheckpointPort, ToolRecoveryPort, ToolRecoveryDecision } from './definitions/runContinuation';
 export type { PendingUserInput, PendingUserInputPort } from './definitions/pendingUserInput';
+export type { PendingNotification, PendingNotificationPort } from './definitions/pendingNotification';
 export type { GraphContinuationInput } from './engine';
 
 export type { GraphAgentExecutorDependencies } from './executor';

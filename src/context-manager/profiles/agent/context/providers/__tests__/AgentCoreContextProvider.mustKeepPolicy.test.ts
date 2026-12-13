@@ -52,6 +52,22 @@ describe('AgentCoreContextProvider MustKeepPolicy', () => {
     expect(result.states.find(state => state.message.id === 'user-1')?.action).toBe('keep_core');
   });
 
+  it('工作记忆预算耗尽时仍保留本轮 Host 通知，历史通知和同 kind 普通围栏不自动进入核心层', async () => {
+    const notice = (id: string, delivery: 'run_start' | 'mid_run'): AiMessage => ({
+      id, role: 'user', type: 'context_injection', timestamp: 1, content: 'offline',
+      metadata: { fenceKind: 'availability', hostNotification: { source: 'host', delivery } },
+    });
+    const messages: AiMessage[] = [
+      notice('old', 'run_start'),
+      { id: 'start', role: 'user', type: 'user_input', content: 'current', timestamp: 2 },
+      { ...notice('ordinary', 'run_start'), metadata: { fenceKind: 'availability' } },
+      notice('initial', 'run_start'), notice('later', 'mid_run'),
+    ];
+    const result = await new AgentCoreContextProvider().provide(messages.map(createState), 0, createContext(messages));
+    expect(result.states.filter(state => state.action === 'keep_core').map(state => state.message.id))
+      .toEqual(['start', 'initial', 'later']);
+  });
+
   it('keeps configured fence messages through an injected policy', async () => {
     const messages: AiMessage[] = [
       {

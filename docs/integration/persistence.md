@@ -88,6 +88,15 @@ Graph 在节点调用前保存进度，每个工具 call 前保存执行意图�
 未决工具必须经 `ToolRecoveryPort` 查询 owner；无 owner 证明时抛 `RunRecoveryBlockedError`，
 不按相同参数猜测成功。允许安全重试是 owner 的显式决定。
 
+#### 持久系统通知
+
+[Host 通知](./host-notifications.md) 的 `context_injection` 事实使用 Host 提供的稳定 ID。
+起点通知随 `startSession` 的初始断点提交，中途通知和插话随整批工具回到模型的边界提交。
+`pendingNotificationPort` 要求启用 `executionCheckpointPort`。让 `checkpointWriter` 在同一事务中
+保存事实和断点，提交成功后 Graph 才确认队列。提交成功但确认中断时按 ID 对账，不要再生成新 ID。
+`notificationFenceRegistry` 和 `pendingNotificationPort` 都是临时能力，恢复时重新装配。
+重载按持久顺序回放事实，保留 `source`、`delivery`、`fence_kind`、`content` 和可选 `attrs`。
+
 #### 并行组的断点
 
 一组可并行调用（见 [Tools §5.1](./tools.md#51-并行执行)）里每个调用各自提交执行意图和结果，

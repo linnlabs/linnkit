@@ -228,6 +228,29 @@ describe('selectContextCompactionCandidate', () => {
     ]);
   });
 
+  it('两处送达的通知都保护到下一轮，旧通知仍能按原策略压缩', () => {
+    const notice = (id: string, delivery: 'run_start' | 'mid_run', timestamp: number) => message({
+      id, role: 'user', type: 'context_injection', timestamp,
+      metadata: { fenceKind: 'availability', hostNotification: { source: 'host', delivery } },
+    });
+    const current = [
+      message({ id: 'start', role: 'user', type: 'user_input', timestamp: 2 }),
+      notice('current-start', 'run_start', 3),
+      ...toolGroup('batch', 4),
+      notice('current-mid', 'mid_run', 6),
+    ];
+    const replaced = (messages: AiMessage[]) => selectContextCompactionCandidate({
+      messages,
+      totalBudget: 10, inputBudgetTokens: 10,
+      policy: resolveContextCompactionPolicy({ keepLatestToolGroups: 0 }),
+      mustKeepPolicy: DEFAULT_MUST_KEEP_POLICY,
+      estimateTokens: value => value.type === 'context_injection' ? 100 : 1,
+    })?.plan.replacedMessageIds;
+    expect(replaced([notice('old', 'mid_run', 1), ...current])).toEqual(['old']);
+    // 旧历史已经被替换后，下一次压缩也只能取走两条通知之间的完整工具组。
+    expect(replaced(current)).toEqual(['assistant_batch', 'output_batch_0']);
+  });
+
   it('不会跨过 must-keep fence 拼出离散替换区段', () => {
     const candidate = selectContextCompactionCandidate({
       messages: [

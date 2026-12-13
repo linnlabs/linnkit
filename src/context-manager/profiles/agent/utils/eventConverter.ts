@@ -82,6 +82,17 @@ export function convertAiMessageToEvent(
 
   switch (message.role) {
     case 'user': {
+      if (message.type === 'context_injection' && message.metadata?.hostNotification) {
+        return RuntimeEvent.parse({
+          ...base,
+          type: 'context_injection',
+          source: message.metadata.hostNotification.source,
+          delivery: message.metadata.hostNotification.delivery,
+          fence_kind: message.metadata.fenceKind,
+          attrs: message.metadata.fenceAttrs,
+          content: message.content,
+        });
+      }
       const event: UserInputEvent = {
         ...base,
         type: 'user_input',

@@ -23,6 +23,7 @@ import {
 } from './identity';
 import { SubRunTracePayload, validateSubRunTracePayloadSemantics } from './sub-run-trace-payload';
 import { ContextUsageSnapshot } from './token-usage';
+import { ContextInjectionPayload } from './context-injection';
 
 export const RuntimeRunLane = z.enum(['foreground', 'auxiliary', 'child']);
 export type RuntimeRunLane = z.infer<typeof RuntimeRunLane>;
@@ -91,7 +92,13 @@ export const ToolCallDecisionPayload = z
 
 export type ToolCallDecisionPayload = z.infer<typeof ToolCallDecisionPayload>;
 
+const ContextInjectionEventSchema = BaseEvent.extend({
+  ...ContextInjectionPayload.shape,
+  ephemeral: z.literal(false).optional(),
+});
+
 const RuntimeEventShape = z.discriminatedUnion('type', [
+  ContextInjectionEventSchema,
   BaseEvent.extend({
     type: z.literal('user_input'),
     content: z.string(),
@@ -368,6 +375,7 @@ type WithRuntimeEventRoutingIdentity<T> = T extends RuntimeEvent
   : never;
 export type RoutedRuntimeEvent = WithRuntimeEventRoutingIdentity<RuntimeEvent>;
 export type UserInputEvent = Extract<RuntimeEvent, { type: 'user_input' }>;
+export type ContextInjectionEvent = Extract<RuntimeEvent, { type: 'context_injection' }>;
 export type ThoughtEvent = Extract<RuntimeEvent, { type: 'thought' }>;
 export type ToolCallDecisionEvent = Extract<RuntimeEvent, { type: 'tool_call_decision' }>;
 export type ToolProcessEvent = Extract<RuntimeEvent, { type: 'tool_process' }>;
@@ -468,6 +476,20 @@ type RuntimeEventCreatorOptions<
   TEvent extends RuntimeEvent,
   TOwnedKey extends keyof TEvent = never,
 > = Omit<Partial<TEvent>, RuntimeEventCreatorBaseOwnedKey | TOwnedKey>;
+
+/** 来源由创建边界固定。Host 只提供事实内容和送达时点，不传入工具或用户身份。 */
+export function createContextInjectionEvent(
+  id: string,
+  conversationId: string,
+  turnId: string,
+  input: Pick<ContextInjectionEvent, 'fence_kind' | 'content' | 'attrs' | 'delivery'> & { timestamp?: number },
+): ContextInjectionEvent {
+  return ContextInjectionEventSchema.parse({
+    type: 'context_injection', id, conversation_id: conversationId, turn_id: turnId,
+    source: 'host', delivery: input.delivery, timestamp: input.timestamp ?? Date.now(),
+    fence_kind: input.fence_kind, content: input.content, attrs: input.attrs,
+  });
+}
 
 export const createUserInputEvent = (
   id: string,

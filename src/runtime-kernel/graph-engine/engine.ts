@@ -21,6 +21,7 @@ import { prepareGraphStep } from './functions/graphStepPreparation';
 import { resolveGraphStepResult } from './functions/graphStepResult';
 import { runGraphNodeWithTelemetry } from './orchestration/runGraphNodeWithTelemetry';
 import { runWithLifecycleTelemetry } from './orchestration/runWithLifecycleTelemetry';
+import { admitStartNotifications } from './orchestration/admitStartNotifications';
 import { requireRuntimeEventSink } from './graphLocal';
 import { requireRuntimeIdentity } from './tick-pipeline/helpers';
 import type { ExecutionCheckpointPort } from './definitions/runContinuation';
@@ -134,7 +135,7 @@ export interface GraphContinuationInput {
   readonly capabilities: Pick<EngineLocalState,
     'signal' | 'toolContext' | 'runtimeEventSink' | 'runtimeEventCommitPort'
     | 'runtimeFailureFactSink' | 'summarizationCallbacks' | 'toolRecoveryPort'
-    | 'pendingUserInputPort'>;
+    | 'pendingUserInputPort' | 'pendingNotificationPort' | 'notificationFenceRegistry'>;
 }
 
 export class GraphExecutor {
@@ -200,18 +201,20 @@ export class GraphExecutor {
           maxSteps: options.maxSteps ?? this.config.maxSteps,
         },
       } : local;
-      this.ephemeralLocals.set(checkpointKey, { ...initialLocal });
+      const start = admitStartNotifications(initialLocal);
+      this.ephemeralLocals.set(checkpointKey, { ...start.local });
       await this.commitCheckpoint(checkpointKey, {
         nodeId,
         ...(this.executionCheckpointPort ? { executionStatus: 'ready' } : {}),
         revision: 1,
         schemaVersion: ENGINE_STATE_SCHEMA_VERSION,
-        local: sanitizeCheckpointLocal(initialLocal),
+        local: sanitizeCheckpointLocal(start.local),
       });
-      return this.runUntilYieldQueued(
+      const result = await this.runUntilYieldQueued(
         checkpointKey,
         options.maxSteps ?? this.config.maxSteps,
       );
+      return start.events.length ? { ...result, events: [...start.events, ...result.events] } : result;
     });
   }
 

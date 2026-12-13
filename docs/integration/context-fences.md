@@ -12,6 +12,11 @@
 
 > **当前预算边界**：placement、lifetime 与 formatter 已接线；`FenceDescriptor.mustKeep` / `maxBudgetFraction` 目前只表达注册意图并校验字段取值，尚未自动转成 `MustKeepPolicy` 或运行时容量裁决。当前轮 system/user fence 又会先组装进 `system_prompt` / 最新 `user_input`，因此 per-kind `truncationRules` 无法再按 `metadata.fenceKind` 命中。现在真正生效的硬约束只有整份最终 Prompt 的容量门禁；不要把 descriptor 上的比例当成已生效的 per-fence 上限。
 
+需要在运行起点和工具批次之间送达独立消息时，见[持久系统通知](./host-notifications.md)。
+普通围栏的 `lifetime: 'persisted'` 控制已有历史的过期清理，单独设置它不会创建持久事件。
+下文的 `system-event` 示例属于普通 system 围栏。通知围栏使用 `user` 和 `after-current-user`，
+由 Graph 将带 `notificationId` 的起点条目写成事实，回放时不合并进用户原文。
+
 ## 1. 为什么有 fence 机制
 
 linnkit 设计原则：
@@ -77,7 +82,7 @@ export const myFenceRegistry = createMyFenceRegistry();
 - 同一个 `kind` 在同一个 registry 不能重复 register
 - `maxBudgetFraction` 必须落在 `(0, 1]`；当前只做注册校验，不执行截断或拒绝
 
-当前轮 user-side fence 会按实际注入内容组装到同一条 user request。比如 host 注册了 `document-fragment`：
+当前轮普通 user-side fence 会按实际注入内容组装到同一条 user request。比如 host 注册了 `document-fragment`：
 
 ```ts
 {

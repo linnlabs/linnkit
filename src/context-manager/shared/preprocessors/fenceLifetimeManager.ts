@@ -1,5 +1,6 @@
 import type { AiMessage } from '../../../contracts';
 import type { FenceRegistry } from '../fences';
+import { isHostNotification } from '../fences/hostNotification';
 import { BasePreprocessor, type PreprocessorContext, type PreprocessorResult } from './base';
 import { PREPROCESSOR_PRIORITY } from './priority';
 
@@ -31,7 +32,8 @@ export class FenceLifetimePreprocessor extends BasePreprocessor {
 
     for (let index = 0; index < messages.length; index++) {
       const message = messages[index];
-      if (message.type !== 'context_injection') {
+      // 历史通知必须保留到格式化时校验注册策略，不能因注册表变化被当成临时围栏删掉。
+      if (message.type !== 'context_injection' || isHostNotification(message)) {
         processedMessages.push(message);
         continue;
       }

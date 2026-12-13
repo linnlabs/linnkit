@@ -6,6 +6,12 @@ import {
   type RuntimeResourceRef,
   type ToolCallId,
 } from '../../../../contracts';
+import { isHostNotification } from '../../../shared/fences/hostNotification';
+
+/** 通知的 user 角色只服务模型协议，不能变成用户发言或截断工具配对。 */
+function isUserMessage(message: AiMessage): boolean {
+  return message.role === 'user' && !isHostNotification(message);
+}
 
 const ConversationSessionSnapshot = z
   .object({
@@ -250,7 +256,7 @@ export class ConversationSession {
    * @returns 用户消息数组
    */
   getRecentUserMessages(n: number): AiMessage[] {
-    return this.messages.filter(msg => msg.role === 'user').slice(-n);
+    return this.messages.filter(isUserMessage).slice(-n);
   }
 
   /**
@@ -289,7 +295,7 @@ export class ConversationSession {
       }
 
       // 如果遇到user消息，说明这一轮对话已结束
-      if (msg.role === 'user') {
+      if (isUserMessage(msg)) {
         break;
       }
     }
@@ -328,7 +334,7 @@ export class ConversationSession {
         return msg.metadata.tool_calls.filter(tc => !toolResponseIds.includes(tc.id));
       }
 
-      if (msg.role === 'user') {
+      if (isUserMessage(msg)) {
         break;
       }
     }

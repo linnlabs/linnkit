@@ -14,6 +14,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Persistent Host notifications at run start and between tool batches. Register
+  a persisted user fence, pass `notificationId` in `request.fences` at startup,
+  and use `PendingNotificationPort` with an execution checkpoint writer during
+  a run. Both paths produce a `context_injection` event with a stable ID,
+  `source: 'host'` and `delivery: 'run_start'` or `'mid_run'`. SSE and replay
+  preserve that identity. Each notification reaches the model in a separate
+  tagged user-role message, after tool results and before any concurrent user
+  input. Current-run notifications survive compaction and leave turn boundaries
+  unchanged. Existing fences and user input need no migration.
+- `createPendingNotificationQueue` and Graph scenario support for testing
+  delivery, recovery and ordering. See [Host notifications](./docs/integration/host-notifications.md).
+
 ---
 
 ## [0.49.1] - 2026-12-01

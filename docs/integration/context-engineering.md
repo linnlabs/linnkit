@@ -118,7 +118,10 @@ linnkit 的内部消息（`AiMessage` union）最终都会按 LLM 协议的三�
 
 普通 `<system-reminder>` 不是独立 `AiMessage`，也没有固定 role。它只在发送前追加到当时最后一条 wire message 的 `content` 末尾；最后一条可能是 user，也可能是 tool。压缩专用 Reminder 为了保留完整原消息前缀并避免落入 tool output，使用独立的末尾 user-role wire message。两者都不持久化，完整规则见 [§6 System Reminder](#system-reminder)。
 
-当前轮 `llmRole: 'user'` 且 `placement` 指向当前请求附近的 fence，会先按 host 提供的 `formatter` 组装进同一条 `user_input`：
+[持久系统通知](./host-notifications.md) 使用独立的 `user` 消息，保留 Host 来源和系统标记，
+不参与当前轮围栏合并。两处送达的通知都和本轮插话一样受到核心层和自动压缩保护。
+
+当前轮 `llmRole: 'user'` 且 `placement` 指向当前请求附近的普通 fence，会先按 host 提供的 `formatter` 组装进同一条 `user_input`：
 
 ```text
 <formatter(before-current-user fence)>   # 只有真实注入时才出现

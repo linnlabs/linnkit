@@ -20,6 +20,7 @@ export { createMockTokenizerPort } from './mocks/tokenizerPort';
 export {
   assertSteeringInvariants,
   createGraphScenario,
+  createPendingNotificationQueue,
   createPendingUserInputQueue,
   createRuntimeEventRecorder,
   createScriptedToolRuntime,
@@ -78,6 +79,7 @@ export type {
   GraphScenarioRun,
   GraphScenarioStartInput,
   GraphScenarioStatus,
+  PendingNotificationQueue,
   PendingUserInputQueue,
   PendingUserInputWithdrawResult,
   RuntimeEventRecorder,

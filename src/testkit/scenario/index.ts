@@ -1,5 +1,5 @@
 export { createGraphScenario } from './graphScenario';
-export { createPendingUserInputQueue } from './pendingUserInputQueue';
+export { createPendingNotificationQueue, createPendingUserInputQueue } from './pendingDeliveryQueue';
 export { createRuntimeEventRecorder } from './runtimeEventRecorder';
 export { createScriptedToolRuntime } from './scriptedToolRuntime';
 export { assertSteeringInvariants, validateSteeringInvariants } from './steeringInvariants';
@@ -12,7 +12,7 @@ export type {
   GraphScenarioStartInput,
   GraphScenarioStatus,
 } from './graphScenario';
-export type { PendingUserInputQueue, PendingUserInputWithdrawResult } from './pendingUserInputQueue';
+export type { PendingNotificationQueue, PendingUserInputQueue, PendingUserInputWithdrawResult } from './pendingDeliveryQueue';
 export type { RuntimeEventRecorder, RuntimeEventRecorderOptions } from './runtimeEventRecorder';
 export type {
   ScriptedToolExecution,

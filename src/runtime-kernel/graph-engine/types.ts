@@ -1,6 +1,8 @@
 import type { ToolExecutionContext } from '../tools/toolExecutionContext';
 import type { ToolRecoveryPort } from './definitions/runContinuation';
 import type { PendingUserInputPort } from './definitions/pendingUserInput';
+import type { PendingNotificationPort } from './definitions/pendingNotification';
+import type { FencePolicy } from '../../contracts/context-injection';
 import type {
   AgentSpecSystemReminderPolicy,
   AgentSpecToolObservationGovernancePolicy,
@@ -99,6 +101,9 @@ export interface EngineLocalState extends Record<string, unknown> {
   toolRecoveryPort?: ToolRecoveryPort;
   /** 运行中插话：一批工具结算完、回到模型前取用 Host 的待送达输入；不序列化能力。 */
   pendingUserInputPort?: PendingUserInputPort;
+  /** 仅借用同一份 FenceRegistry 的查询能力，避免 Graph 依赖上下文实现。 */
+  notificationFenceRegistry?: { get(kind: string): FencePolicy | undefined };
+  pendingNotificationPort?: PendingNotificationPort;
   /**
    * 意图已提交但结果未提交的原始 call；重启时每个都必须经过工具 owner 对账。
    *
