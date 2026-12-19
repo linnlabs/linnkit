@@ -8,6 +8,10 @@ import type { AiMessage } from '../../contracts';
 import type { TokenUsageCalibrationTrace } from '../../contracts';
 import type { ContextTraceCollector } from './context-trace';
 
+// 分词器为同步端口。只在 Host 接入调度时抽查耗时，热缓存命中时不必逐条读取时钟或创建 Promise。
+const CLOCK_CHECK_INTERVAL = 32;
+const ESTIMATION_SLICE_MS = 8;
+
 export interface ContextPipelineStats<TPhase extends PropertyKey> {
   phaseTiming: Record<TPhase, number>;
   phaseTokenUsage: Record<TPhase, { used: number; percentage: number }>;
@@ -33,6 +37,10 @@ export interface RunContextPipelineOptions<
     tokens: number;
     tokenCalibration?: TokenUsageCalibrationTrace;
   };
+  /** 只对最终视图调用。没有单独的计数方法时沿用逐条决策估算器。 */
+  estimateFinalTokens?: (message: AiMessage) => number;
+  /** 初次估算长历史时由 Host 主动让出执行权，完成全部估算后才把状态交给 Provider。 */
+  yieldDuringTokenization?: () => Promise<void>;
   getPhaseByProviderName: (providerName: string) => TPhase | null;
   debug?: (message: string, data?: Record<string, unknown>) => void;
   contextTrace?: ContextTraceCollector;
@@ -61,14 +69,20 @@ export async function runContextPipeline<
     getPhaseByProviderName,
     debug,
     contextTrace,
+    yieldDuringTokenization,
   } = options;
 
-  let states: MessageProcessingState[] = messages.map((message, index) => ({
-    message,
-    originalIndex: index,
-    action: 'skip',
-    ...estimateTokens(message),
-  }));
+  let sliceStart = yieldDuringTokenization ? performance.now() : 0;
+  let states = new Array<MessageProcessingState>(messages.length);
+  for (let index = 0; index < messages.length; index++) {
+    if (yieldDuringTokenization && index > 0 && index % CLOCK_CHECK_INTERVAL === 0
+      && performance.now() - sliceStart >= ESTIMATION_SLICE_MS) {
+      await yieldDuringTokenization();
+      sliceStart = performance.now();
+    }
+    const message = messages[index];
+    states[index] = { message, originalIndex: index, action: 'skip', ...estimateTokens(message) };
+  }
 
   const providers = providerRegistry.getAllProviders();
   let availableBudget = totalBudget;
@@ -143,11 +157,15 @@ export async function runContextPipeline<
     }
   }
 
-  buildStats.messageStats.afterCoreContext = states.filter(state => state.action === 'keep_core').length;
-  buildStats.messageStats.afterWorkingMemory = states.filter(state => state.action.startsWith('keep_')).length;
-
   const finalMessages = generateFinalMessages(states);
-  const finalTokens = finalMessages.reduce((total, message) => total + estimateTokens(message).tokens, 0);
+  let coreCount = 0;
+  for (const state of states) if (state.action === 'keep_core') coreCount++;
+  buildStats.messageStats.afterCoreContext = coreCount;
+  buildStats.messageStats.afterWorkingMemory = finalMessages.length;
+
+  const countFinal = options.estimateFinalTokens ?? (message => estimateTokens(message).tokens);
+  let finalTokens = 0;
+  for (const message of finalMessages) finalTokens += countFinal(message);
   contextTrace?.recordMessageDecisions(states);
 
   return {
@@ -163,41 +181,29 @@ function cloneStatesForTrace(states: ReadonlyArray<MessageProcessingState>): Mes
 }
 
 export function generateFinalMessages(states: MessageProcessingState[]): AiMessage[] {
-  const sysPromptMessages: MessageProcessingState[] = [];
-  const summaryMessages: MessageProcessingState[] = [];
-  const otherMessages: MessageProcessingState[] = [];
-
+  // 标准 Provider 通常已按原序给出保留项。只有分层或原序确实发生变化才需要排序。
+  const kept: MessageProcessingState[] = [];
+  let ordered = true;
   for (const state of states) {
-    if (!state.action.startsWith('keep_')) {
-      continue;
-    }
-
-    if (state.message.type === 'system_prompt') {
-      sysPromptMessages.push(state);
-    } else if (state.message.type === 'history_summary') {
-      summaryMessages.push(state);
-    } else {
-      otherMessages.push(state);
-    }
+    if (!state.action.startsWith('keep_')) continue;
+    if (ordered && kept.length && compareFinalStates(kept[kept.length - 1], state) > 0) ordered = false;
+    kept.push(state);
   }
+  if (!ordered) kept.sort(compareFinalStates);
+  return kept.map(state => ({
+    ...state.message,
+    content: state.overrideContent ?? state.message.content,
+    ...(state.overrideMetadata ? { metadata: state.overrideMetadata } : {}),
+  }));
+}
 
-  sysPromptMessages.sort((a, b) => a.originalIndex - b.originalIndex);
-  summaryMessages.sort((a, b) => a.originalIndex - b.originalIndex);
-  otherMessages.sort((a, b) => a.originalIndex - b.originalIndex);
+function finalMessageRank(message: AiMessage): number {
+  if (message.type === 'system_prompt') return 0;
+  return message.type === 'history_summary' ? 1 : 2;
+}
 
-  const finalStates: MessageProcessingState[] = [
-    ...sysPromptMessages,
-    ...summaryMessages,
-    ...otherMessages,
-  ];
-
-  return finalStates.map(state => {
-    return {
-      ...state.message,
-      content: state.overrideContent ?? state.message.content,
-      ...(state.overrideMetadata ? { metadata: state.overrideMetadata } : {}),
-    };
-  });
+function compareFinalStates(left: MessageProcessingState, right: MessageProcessingState): number {
+  return finalMessageRank(left.message) - finalMessageRank(right.message) || left.originalIndex - right.originalIndex;
 }
 
 export function shouldContinueAfterProviderError(error: unknown): boolean {

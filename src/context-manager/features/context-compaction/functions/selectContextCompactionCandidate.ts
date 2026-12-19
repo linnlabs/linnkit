@@ -3,22 +3,17 @@ import type {
   ContextCompactionCandidate,
   ContextCompactionPlan,
 } from '../../../../contracts';
-import { buildToolInteractionGroupsFromMessages } from '../../../shared/toolInteractionGroup';
+import { buildToolInteractionGroupsFromMessages, type ToolInteractionGroup } from '../../../shared/toolInteractionGroup';
 import { isCurrentRunSupplement } from '../../../shared/fences/hostNotification';
 import type { SelectContextCompactionCandidateInput } from '../definitions/contextCompactionSelection';
 import { CONTEXT_COMPACTION_REMINDER } from '../definitions/contextCheckpointFormat';
 
-interface CandidateUnit {
-  readonly startIndex: number;
-  readonly endIndex: number;
-  readonly messages: readonly AiMessage[];
-  readonly tokenEstimate: number;
-  readonly toolGroupCount: 0 | 1;
-}
-
 interface CandidateSegment {
-  readonly units: readonly CandidateUnit[];
-  readonly tokenEstimate: number;
+  readonly messages: AiMessage[];
+  endIndex: number;
+  tokenEstimate: number;
+  toolGroupCount: number;
+  exhausted: boolean;
 }
 
 /**
@@ -65,7 +60,7 @@ export function selectContextCompactionCandidate(
   });
 
   const toolMessageIds = new Set(groups.flatMap(group => group.sourceMessageIds));
-  const units: CandidateUnit[] = [];
+  const eligibleGroups = new Map<number, ToolInteractionGroup<AiMessage>>();
   for (const group of completeGroups) {
     if (group.startIndex >= replaceableEndIndex) continue;
     if (group.sourceMessageIds.some(id => retainedToolMessageIds.has(id))) continue;
@@ -78,31 +73,8 @@ export function selectContextCompactionCandidate(
     ) {
       continue;
     }
-    units.push({
-      startIndex: group.startIndex,
-      endIndex: group.endIndex,
-      messages: group.messages,
-      tokenEstimate: group.messages.reduce(
-        (total, message) => total + input.estimateTokens(message),
-        0,
-      ),
-      toolGroupCount: 1,
-    });
+    eligibleGroups.set(group.startIndex, group);
   }
-
-  messages.forEach((message, index) => {
-    if (index >= replaceableEndIndex || toolMessageIds.has(message.id)) return;
-    if (protectedMessageIds.has(message.id)) return;
-    if (message.type === 'history_summary' && message.id !== latestSummary?.id) return;
-    units.push({
-      startIndex: index,
-      endIndex: index,
-      messages: [message],
-      tokenEstimate: input.estimateTokens(message),
-      toolGroupCount: 0,
-    });
-  });
-  units.sort((left, right) => left.startIndex - right.startIndex);
 
   const currentTokenEstimate = messages.reduce(
     (total, message) => total + input.estimateTokens(message),
@@ -123,42 +95,23 @@ export function selectContextCompactionCandidate(
       ) + summaryReserve,
     ),
   );
-  const segments = buildContinuousSegments(units);
-  const selectedSegment = segments.find(
-    segment => segment.tokenEstimate >= requiredReleaseTokens,
-  ) ?? segments.reduce<CandidateSegment | undefined>((largest, segment) => {
-    if (!largest || segment.tokenEstimate > largest.tokenEstimate) return segment;
-    return largest;
-  }, undefined);
-  if (!selectedSegment) return undefined;
-
-  const selectedMessages: AiMessage[] = [];
-  let selectedUnitCount = 0;
-  let replacedTokenEstimate = 0;
-  let replacedToolGroupCount = 0;
-  for (const unit of selectedSegment.units) {
-    selectedMessages.push(...unit.messages);
-    selectedUnitCount += 1;
-    replacedTokenEstimate += unit.tokenEstimate;
-    replacedToolGroupCount += unit.toolGroupCount;
-    if (replacedTokenEstimate >= requiredReleaseTokens) break;
-  }
-  if (selectedMessages.length === 0) return undefined;
+  const selected = selectContinuousSegment({
+    messages, eligibleGroups, replaceableEndIndex, toolMessageIds, protectedMessageIds,
+    latestSummary, requiredReleaseTokens, estimateTokens: input.estimateTokens,
+  });
+  if (!selected) return undefined;
 
   // HistoryPurification 只认最新 summary。每一代新摘要都必须显式吞掉上一代及其来源，
   // 否则提交新摘要后，旧摘要覆盖的原始历史会重新出现。
   const replacementMessages = dedupeMessages([
     ...(latestSummary ? [latestSummary] : []),
-    ...selectedMessages,
+    ...selected.messages,
   ]);
-  // 只有候选成立才展开替换来源。同 ID 优先保留预处理视图中的来源关系，不能让最终视图覆盖它。
-  const sources = new Map<string, AiMessage>();
-  for (const list of [input.replacementSourceMessages ?? [], messages]) {
-    for (const message of list) {
-      if (!sources.has(message.id)) sources.set(message.id, message);
-    }
-  }
-  const replacedMessageIds = collectReplacementClosure(sources, replacementMessages);
+  // 普通问答没有需要递归展开的来源，不必为所有保留消息建立第二份 ID 索引。
+  const sources = indexReplacementSources(input.replacementSourceMessages ?? [], messages);
+  const replacedMessageIds = sources
+    ? collectReplacementClosure(sources, replacementMessages)
+    : replacementMessages.map(message => message.id);
   // 压缩模型会看到本 tick 的完整最终 Prompt；plan 只负责 durable 替换范围，
   // 不再维护一份可能与真实模型输入漂移的“摘要锚点”消息子集。
   const sourceMessageIds = messages.map(message => message.id);
@@ -168,15 +121,15 @@ export function selectContextCompactionCandidate(
     replacedMessageIds,
     originalMessageCount: replacementMessages.length,
     includedOldSummary: latestSummary !== undefined,
-    nextSummarySeq: nextSummarySeq(sources.values()),
+    nextSummarySeq: sources ? nextSummarySeq(sources.values()) : 1,
     sourceTokenEstimate: currentTokenEstimate,
     replacedTokenEstimate: replacementMessages.reduce(
       (total, message) => total + input.estimateTokens(message),
       0,
     ),
-    replacedToolGroupCount,
+    replacedToolGroupCount: selected.toolGroupCount,
     keptToolGroupCount: retainedCompleteGroups.length,
-    replaceableRangeExhausted: selectedUnitCount === selectedSegment.units.length,
+    replaceableRangeExhausted: selected.exhausted,
   };
   return {
     plan,
@@ -185,29 +138,52 @@ export function selectContextCompactionCandidate(
   };
 }
 
-function buildContinuousSegments(units: readonly CandidateUnit[]): CandidateSegment[] {
-  const segments: CandidateSegment[] = [];
-  let currentUnits: CandidateUnit[] = [];
-  let currentEndIndex = -1;
-  let currentTokens = 0;
-  const flush = () => {
-    if (currentUnits.length === 0) return;
-    segments.push({ units: currentUnits, tokenEstimate: currentTokens });
-    currentUnits = [];
-    currentEndIndex = -1;
-    currentTokens = 0;
-  };
+/**
+ * 直接按最终序号扫描，工具组只在起点整体接纳。普通消息不再各自包装成单元素数组再排序。
+ * 第一个达标段优先，否则选释放量最大的最老一段。达标后只需看下个可接纳单元是否仍连续。
+ */
+function selectContinuousSegment(input: {
+  messages: readonly AiMessage[];
+  eligibleGroups: ReadonlyMap<number, ToolInteractionGroup<AiMessage>>;
+  replaceableEndIndex: number;
+  toolMessageIds: ReadonlySet<string>;
+  protectedMessageIds: ReadonlySet<string>;
+  latestSummary?: AiMessage;
+  requiredReleaseTokens: number;
+  estimateTokens: SelectContextCompactionCandidateInput['estimateTokens'];
+}): CandidateSegment | undefined {
+  let largest: CandidateSegment | undefined;
+  let current: CandidateSegment | undefined;
+  for (let index = 0; index < input.replaceableEndIndex; index++) {
+    const message = input.messages[index];
+    const group = input.eligibleGroups.get(index);
+    if (!group && (
+      input.toolMessageIds.has(message.id) || input.protectedMessageIds.has(message.id)
+      || (message.type === 'history_summary' && message.id !== input.latestSummary?.id)
+    )) continue;
 
-  for (const unit of units) {
-    if (currentUnits.length > 0 && unit.startIndex > currentEndIndex + 1) {
-      flush();
+    if (current && current.tokenEstimate >= input.requiredReleaseTokens) {
+      current.exhausted = index > current.endIndex + 1;
+      return current;
     }
-    currentUnits.push(unit);
-    currentEndIndex = Math.max(currentEndIndex, unit.endIndex);
-    currentTokens += unit.tokenEstimate;
+    if (!current || index > current.endIndex + 1) {
+      if (current && (!largest || current.tokenEstimate > largest.tokenEstimate)) largest = current;
+      current = { messages: [], endIndex: index, tokenEstimate: 0, toolGroupCount: 0, exhausted: true };
+    }
+    // 迟到的工具输出与调用之间可能仍有普通消息。保留原有组内顺序，不跳过中间项。
+    current.endIndex = Math.max(current.endIndex, group?.endIndex ?? index);
+    if (group) {
+      current.toolGroupCount++;
+      for (const item of group.messages) {
+        current.messages.push(item);
+        current.tokenEstimate += input.estimateTokens(item);
+      }
+    } else {
+      current.messages.push(message);
+      current.tokenEstimate += input.estimateTokens(message);
+    }
   }
-  flush();
-  return segments;
+  return largest && current && largest.tokenEstimate >= current.tokenEstimate ? largest : current;
 }
 
 function collectProtectedMessageIds(input: {
@@ -228,6 +204,24 @@ function collectProtectedMessageIds(input: {
     }
   });
   return protectedIds;
+}
+
+function indexReplacementSources(
+  originals: readonly AiMessage[],
+  finalMessages: readonly AiMessage[],
+): Map<string, AiMessage> | undefined {
+  const hasSources = (message: AiMessage) => message.type === 'history_summary'
+    || (message.metadata && 'replacementSourceIds' in message.metadata);
+  if (!originals.some(hasSources) && !finalMessages.some(hasSources)) return undefined;
+
+  // 同 ID 优先保留预处理视图中的来源关系，不能让最终视图覆盖它。
+  const sources = new Map<string, AiMessage>();
+  for (const list of [originals, finalMessages]) {
+    for (const message of list) {
+      if (!sources.has(message.id)) sources.set(message.id, message);
+    }
+  }
+  return sources;
 }
 
 function collectReplacementClosure(

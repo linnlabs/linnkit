@@ -46,13 +46,14 @@ export function convertEventToAiMessage(event: RuntimeEvent): AiMessage {
 }
 
 export function convertEventsToAiMessages(events: RuntimeEvent[]): AiMessage[] {
-  const filtered = events.filter((event) => {
-    if (!runtimeEvents.shouldEnterAgentContext(event)) return false;
-    // 带工具调用的流式正文和 tool_call_decision 属于同一个 Assistant turn；
-    // 后者持有完整有序 parts，Context 不重复创建一条 assistant 消息。
-    return event.type !== 'final_answer' || event.completion_reason !== 'tool_call';
-  });
-  return filtered.map((event) => convertEventToAiMessage(event));
+  const messages: AiMessage[] = [];
+  for (const event of events) {
+    if (!runtimeEvents.shouldEnterAgentContext(event)) continue;
+    // 带工具调用的流式正文已由同一轮的 tool_call_decision 保存完整 ordered parts。
+    if (event.type === 'final_answer' && event.completion_reason === 'tool_call') continue;
+    messages.push(convertEventToAiMessage(event));
+  }
+  return messages;
 }
 
 interface AiMessageEventContext {

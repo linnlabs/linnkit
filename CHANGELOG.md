@@ -16,6 +16,28 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [0.51.0] - 2026-12-19
+
+### Added
+
+- Hosts can supply `processing.yieldDuringTokenization` to let other work run
+  while the orchestrator estimates a long history. The callback is optional.
+  Providers receive the complete list in the original order.
+- `formatAgentLlmMessages` accepts a read-only input list and an optional
+  `onFormattedMessage` callback for mapping emitted positions to source messages.
+- Low-level pipelines can specify `estimateFinalTokens` for the final view.
+
+### Changed
+
+- The context manager measures each final message once for both local and
+  calibrated totals. Provider overrides, image costs and remote counts retain
+  their separate roles. Subclasses overriding `runPipeline` should forward
+  the full options object to preserve final accounting and scheduling.
+- Compaction scans consecutive ranges in message order and keeps tool groups
+  atomic. Plain histories no longer need a replacement source index.
+
+---
+
 ## [0.50.2] - 2026-12-19
 
 ### Changed

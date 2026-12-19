@@ -525,6 +525,10 @@ Host 仍必须让 `assistant_part_end.text` 与该 part 已发送的 `thought_de
 - linnkit **不发明跨 provider 统一 token 数协议**——每个 host / agent 决定自己用什么 tokenizer（默认内置 / 调三参数 / 完全替换）。
 - 摘要触发、工具历史截断、`ContextTrace.message-decision.tokens` 都走同一套 `TokenizerPort` 口径；context-manager 内部不应绕过它直接调用 `TokenCalculator`。
 
+Provider 处理前的预算和决策追踪使用当时的消息。处理完成后，Context Manager 按最终正文和元数据逐条估算一次，同时记录本地量和校准量。只校准文本并逐条上取整，图片单独加回。压缩候选、图片准入与分布均使用这一轮的最终结果。同一 ID 的原文不能替代改写后的消息。远端计数只更新用量来源与统计，不改变已经完成的裁剪。直接使用 `runContextPipeline` 时，`estimateFinalTokens` 可提供同口径的纯数值计量，省去最终阶段创建决策追踪的成本。重写 `runPipeline` 应透传全部选项，包括逐条的 `onFinalMessageTokens`。
+
+长历史首次分词时，Host 可通过 `AgentOrchestratorOptions.processing.yieldDuringTokenization` 提供异步调度。直接构建和低层 pipeline 也接受同名选项。初始估算按批检查耗时，超过时间片后等待回调完成再继续，所有 Provider 仍只接收完整状态。未设置时保持原有调度。单条同步编码不可中断，时间片不等于延迟上限。调度期间请保持消息、模型、分词和校准配置不变。调度失败会终止构建。
+
 ### 9.3 何时该担心估算不准？
 
 | 场景 | 估算精度 | 是否需要担心 |
@@ -633,6 +637,8 @@ const mockTokenizer = createMockTokenizerPort({ tokensPerMessage: 100 });
 ## 10. 出关：`formatAgentLlmMessages`
 
 把所有 AiMessage 翻译成最终 LLM 协议 wire 格式（具体调哪个 provider 这里无关）；fence 消息走 host 提供的 `formatter` 包成字面标签；`tool_calls` / `tool_output` 按 LLM 协议挂正确的 role。
+
+Host 可在整批格式化时用 `onFormattedMessage` 同步接收源消息和从零起算的实际输出位置。过滤掉的消息不会触发回调，也不占位置。回调只用于观察映射，请勿修改源消息。
 
 **配置面**：
 - fence formatter（host 决定围栏字面长什么样）

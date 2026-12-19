@@ -104,6 +104,39 @@ async function runWithProviders(providers: IContextProvider<TestConfig>[]) {
   });
 }
 
+describe('cooperative token estimation', () => {
+  it('resumes in order and gives the provider only complete state', async () => {
+    const registry = new ContextProviderRegistry<TestConfig>();
+    const messages = Array.from({ length: 256 }, (_, index) => ({ ...message, id: String(index) }));
+    const visited: string[] = [];
+    const pauses: number[] = [];
+    registry.register(createProvider({ name: 'first', priority: 1, async provide(states) {
+      expect(states.map(state => state.message.id)).toEqual(messages.map(item => item.id));
+      expect(visited.length).toBe(messages.length);
+      return createSuccessResult(states, 'all');
+    } }));
+    vi.useFakeTimers();
+    try {
+      const result = await runContextPipeline({
+        messages, totalBudget: 1000, buildStats: createStats(), providerRegistry: registry,
+        providerContext: createProviderContext(), getPhaseByProviderName: () => null,
+        estimateTokens(item) {
+          visited.push(item.id);
+          vi.advanceTimersByTime(1);
+          return { tokens: 1 };
+        },
+        estimateFinalTokens: () => 1,
+        yieldDuringTokenization: async () => { pauses.push(visited.length); },
+      });
+      expect(pauses.length).toBeGreaterThan(0);
+      expect(visited).toEqual(messages.map(item => item.id));
+      expect(result.finalTokens).toBe(messages.length);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});
+
 describe('runContextPipeline provider error policy', () => {
   it('默认 rethrow provider 编程错误，避免 pipeline 静默缺阶段', async () => {
     const secondProvider = vi.fn<IContextProvider<TestConfig>['provide']>(async (states) =>

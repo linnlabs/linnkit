@@ -18,6 +18,17 @@ const contextInjection: AiMessage = {
 };
 
 describe('MessageFormatter fences', () => {
+  it('reports only emitted positions when a thought separates a prompt and a summary', () => {
+    const seen: [string, number][] = [];
+    const formatted = formatAgentLlmMessages([
+      { id: 'p', role: 'system', type: 'system_prompt', content: 'prompt', timestamp: 1 },
+      { id: 't', role: 'assistant', type: 'thought', content: 'internal', timestamp: 2 },
+      { id: 's', role: 'system', type: 'history_summary', content: 'summary', timestamp: 3 },
+    ], { onFormattedMessage: (source, index) => seen.push([source.id, index]) });
+    expect(formatted.map(message => message.content)).toEqual(['prompt', 'summary']);
+    expect(seen).toEqual([['p', 0], ['s', 1]]);
+  });
+
   it('formats context_injection messages through an injected registry', () => {
     const registry = createFenceRegistry([
       {

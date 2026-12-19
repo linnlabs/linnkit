@@ -191,6 +191,7 @@ export class AgentContextManager extends ContextManagerBase<
     totalBudget: number,
     traceOptions?: {
       policy?: AgentSpecContextTracePolicy;
+      yieldDuringTokenization?: () => Promise<void>;
       effectiveContextPolicy?: AgentSpecContextPolicy;
       budgetDetails?: {
         inputBudgetTokens: number;
@@ -231,7 +232,9 @@ export class AgentContextManager extends ContextManagerBase<
         tokenCalibration: this.getTokenCalibrationTrace(),
       });
 
-      // 核心流程：编排各个Provider按优先级处理预处理过的消息
+      // 以最终消息对象为键，避免同 ID 的原文与裁剪结果互相覆盖。两种口径都只活到本次构建结束。
+      const estimates = new Map<AiMessage, number>();
+      let localEstimateTokens = 0;
       const { finalMessages, finalTokens, strategiesApplied, states } =
         await this.runPipeline({
           messages: preprocessedMessages,
@@ -240,6 +243,11 @@ export class AgentContextManager extends ContextManagerBase<
           providerContext: enhancedContext,
           getPhaseByProviderName: getAgentBuildPhaseByProviderName,
           contextTrace,
+          yieldDuringTokenization: traceOptions?.yieldDuringTokenization,
+          onFinalMessageTokens(message, local, calibrated) {
+            localEstimateTokens += local;
+            estimates.set(message, calibrated);
+          },
         });
       const remoteCount = await this.countMessagesWithRemoteCounter({
         messages: finalMessages,
@@ -251,14 +259,10 @@ export class AgentContextManager extends ContextManagerBase<
         message => this.estimateImageInputs(message),
       );
       contextTrace?.recordTokenComponents(tokenComponents);
-      const tokenEstimate = this.buildContextTokenEstimate(finalMessages, finalTokens);
-      // 只在本次构建的最终视图内共享。Provider 可改写内容和元数据，不能按原始 ID 复用裁剪前的估算。
-      const estimates = new Map<AiMessage, number>();
+      const tokenEstimate = this.buildContextTokenEstimate(localEstimateTokens, finalTokens);
       const estimateFinalTokens = (message: AiMessage): number => {
-        const known = estimates.get(message);
-        if (known !== undefined) return known;
-        const tokens = this.estimateTokens(message);
-        estimates.set(message, tokens);
+        const tokens = estimates.get(message);
+        if (tokens === undefined) throw new Error('Token estimate requested outside the final context.');
         return tokens;
       };
       const imageInputAdmissionEvidence = finalMessages.some(hasImageInputs)
@@ -473,12 +477,12 @@ export class AgentContextManager extends ContextManagerBase<
   }
 
   private buildContextTokenEstimate(
-    finalMessages: readonly AiMessage[],
+    localEstimateTokens: number,
     calibratedEstimateTokens: number,
   ): ContextBuildTokenEstimate {
     return {
       ...(this.getTokenRoute() ? { route: this.getTokenRoute() } : {}),
-      localEstimateTokens: this.estimateLocalTokens(finalMessages),
+      localEstimateTokens,
       calibratedEstimateTokens,
       finalTokens: calibratedEstimateTokens,
       source: 'local-estimate',

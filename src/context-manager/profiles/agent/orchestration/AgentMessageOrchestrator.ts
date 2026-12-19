@@ -67,6 +67,7 @@ export interface AgentOrchestratorOptions {
   processing: {
     debugMode?: boolean;
     preserveMetadata?: boolean;
+    yieldDuringTokenization?: () => Promise<void>;
   };
   model?: string;
   resolveToolReplayProtocolPolicy?: (params: {
@@ -355,15 +356,17 @@ export class AgentMessageOrchestrator {
       );
       this.debug('Context built', { afterContextCount: contextResult.messages.length });
 
-      this.debug('Messages after context build', {
-        messages: contextResult.messages.map((m) => ({
-          id: m.id,
-          ts: m.timestamp,
-          role: m.role,
-          type: m.type,
-          content: m.content.substring(0, 50),
-        })),
-      });
+      if (this.options.processing.debugMode) {
+        this.debug('Messages after context build', {
+          messages: contextResult.messages.map((m) => ({
+            id: m.id,
+            ts: m.timestamp,
+            role: m.role,
+            type: m.type,
+            content: m.content.substring(0, 50),
+          })),
+        });
+      }
 
       const endTime = performance.now();
       const processingTime = endTime - startTime;
@@ -478,6 +481,7 @@ export class AgentMessageOrchestrator {
       resolvedTotalBudget,
       {
         policy: contextPolicy?.contextTrace,
+        yieldDuringTokenization: this.options.processing.yieldDuringTokenization,
         effectiveContextPolicy: contextPolicy,
         ...(promptBudget
           ? {

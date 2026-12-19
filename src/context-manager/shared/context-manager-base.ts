@@ -16,7 +16,6 @@ import type {
 } from '../../contracts';
 import type {
   LlmImageInputEstimatorPort,
-  LlmRequestMessage,
   TokenCounterPort,
   TokenizerPort,
 } from '../../ports';
@@ -118,8 +117,19 @@ export abstract class ContextManagerBase<
   }
 
   protected estimateTokens(message: AiMessage): number {
-    const localEstimateTokens = this.tokenizer.estimateMessage(message as LlmRequestMessage, this.tokenizerModelId);
-    return calibratedTokenCount(localEstimateTokens, this.tokenCalibrationState) + this.estimateImageTokens(message);
+    return this.countMessageTokens(message);
+  }
+
+  private countMessageTokens(
+    message: AiMessage,
+    record?: (message: AiMessage, local: number, calibrated: number) => void,
+  ): number {
+    // 图片不参与文本校准，也不能从逐条上取整后的校准值反推本地值。
+    const text = this.tokenizer.estimateMessage(message, this.tokenizerModelId);
+    const images = this.estimateImageTokens(message);
+    const calibrated = calibratedTokenCount(text, this.tokenCalibrationState) + images;
+    record?.(message, text + images, calibrated);
+    return calibrated;
   }
 
   private estimateImageTokens(message: AiMessage): number {
@@ -139,7 +149,7 @@ export abstract class ContextManagerBase<
     tokens: number;
     calibrationTrace: ReturnType<typeof calibrateTokenEstimate>['trace'];
   } {
-    const localEstimateTokens = this.tokenizer.estimateMessage(message as LlmRequestMessage, this.tokenizerModelId);
+    const localEstimateTokens = this.tokenizer.estimateMessage(message, this.tokenizerModelId);
     const calibrated = calibrateTokenEstimate({
       localEstimateTokens,
       state: this.tokenCalibrationState,
@@ -185,7 +195,7 @@ export abstract class ContextManagerBase<
   protected estimateLocalTokens(messages: readonly AiMessage[]): number {
     return messages.reduce(
       (total, message) => total
-        + this.tokenizer.estimateMessage(message as LlmRequestMessage, this.tokenizerModelId)
+        + this.tokenizer.estimateMessage(message, this.tokenizerModelId)
         + this.estimateImageTokens(message),
       0,
     );
@@ -281,6 +291,8 @@ export abstract class ContextManagerBase<
     providerContext: TContext;
     getPhaseByProviderName: (providerName: string) => TPhase | null;
     contextTrace?: ContextTraceCollector;
+    onFinalMessageTokens?: (message: AiMessage, local: number, calibrated: number) => void;
+    yieldDuringTokenization?: () => Promise<void>;
   }): Promise<RunContextPipelineResult> {
     return runContextPipeline({
       messages: options.messages,
@@ -295,6 +307,8 @@ export abstract class ContextManagerBase<
           tokenCalibration: estimate.calibrationTrace,
         };
       },
+      estimateFinalTokens: message => this.countMessageTokens(message, options.onFinalMessageTokens),
+      yieldDuringTokenization: options.yieldDuringTokenization,
       getPhaseByProviderName: options.getPhaseByProviderName,
       debug: (message, data) => this.debug(message, data),
       contextTrace: options.contextTrace,

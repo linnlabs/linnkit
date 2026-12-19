@@ -138,6 +138,54 @@ function calibrationSample(
 }
 
 describe('AgentContextManager ContextTrace', () => {
+  it('对 Provider 改写后的每条消息只计量一次，按条校准并保留决策前的追踪', async () => {
+    const registry = new ContextProviderRegistry();
+    registry.register({
+      name: 'rewrite', description: 'rewrite', priority: 1,
+      async provide(states) {
+        for (const state of states) {
+          state.action = 'keep_working_memory';
+          state.overrideContent = 'new';
+          state.overrideMetadata = { messageType: 'summary' };
+        }
+        return {
+          states: states.reverse(), tokensUsed: 0, strategiesApplied: [],
+          stats: { processedCount: states.length, skippedCount: 0, addedCount: 0 },
+        };
+      },
+    });
+    const seen: string[] = [];
+    const manager = new AgentContextManager({
+      providerRegistry: registry,
+      tokenizer: {
+        estimateText: text => text.length,
+        estimateMessage(msg) {
+          const value = msg.content ?? '';
+          seen.push(value);
+          return value.length;
+        },
+      },
+      tokenCalibration: {
+        route, policy: { enabled: true, minSamples: 1 }, samples: [calibrationSample(route, 'first', 15)],
+      },
+    });
+    const history = [message('old', 'assistant', 'final_answer', 'past', 1),
+      message('latest', 'user', 'user_input', 'question', 2)];
+    const result = await manager.buildContextFromPreprocessedMessages(
+      { promptKey: 'default', query: 'question' }, history, 1000, { policy: { enabled: true } },
+    );
+    expect(result.messages.map(item => item.id)).toEqual(['old', 'latest']);
+    expect(result.processingStats.tokenDistribution.history_summary).toBe(10);
+    expect(result.tokenEstimate).toMatchObject({ localEstimateTokens: 6, calibratedEstimateTokens: 10 });
+    expect(result.contextCompactionCandidate?.plan).toMatchObject({ sourceTokenEstimate: 10, replacedTokenEstimate: 5 });
+    expect(result.contextTrace?.events).toContainEqual(expect.objectContaining({
+      kind: 'message-decision', messageId: 'old', tokens: 6,
+      tokenCalibration: expect.objectContaining({ localEstimateTokens: 4 }),
+    }));
+    expect(history[0].content).toBe('past');
+    expect(seen).toEqual(['past', 'question', 'new', 'new']);
+  });
+
   it('默认不产出 trace，避免观测信息无意膨胀', async () => {
     const manager = createManager();
     const result = await manager.buildContextFromPreprocessedMessages(

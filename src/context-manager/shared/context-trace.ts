@@ -149,6 +149,8 @@ export class ContextTraceCollector {
 
   recordMessageDecisions(states: ReadonlyArray<MessageProcessingState>): void {
     for (const state of states) {
+      // 超过上限后没有事件会被接纳，避免为余下整段历史继续生成追踪对象。
+      if (this.overflowed) break;
       const kept = state.action.startsWith('keep_');
       this.push({
         kind: 'message-decision',

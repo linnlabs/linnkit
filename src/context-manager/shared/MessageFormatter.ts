@@ -14,6 +14,8 @@ const logger = new Logger('MessageFormatter');
 
 export interface MessageFormatOptions {
   nativeTools?: boolean;
+  /** 仅已输出消息有索引。跳过的内部消息不占模型输入位置。 */
+  onFormattedMessage?: (source: AiMessage, index: number) => void;
   fenceRegistry?: FenceRegistry;
 }
 
@@ -47,17 +49,22 @@ class MessageFormatter {
   }
 
   public format(
-    messages: AiMessage[],
-    options: { nativeTools: true },
+    messages: readonly AiMessage[],
+    options: MessageFormatOptions & { nativeTools: true },
   ): NativeToolCallingMessage[];
   public format(
-    messages: AiMessage[],
-    options?: { nativeTools?: false },
+    messages: readonly AiMessage[],
+    options?: MessageFormatOptions & { nativeTools?: false },
   ): ChatMessage[];
-  public format(messages: AiMessage[], options: MessageFormatOptions = {}): (ChatMessage | NativeToolCallingMessage)[] {
-    return messages
-      .map((msg) => this.formatSingleMessage(msg, options))
-      .filter((msg): msg is ChatMessage | NativeToolCallingMessage => msg !== null);
+  public format(messages: readonly AiMessage[], options: MessageFormatOptions = {}): (ChatMessage | NativeToolCallingMessage)[] {
+    const formatted: (ChatMessage | NativeToolCallingMessage)[] = [];
+    for (const message of messages) {
+      const item = this.formatSingleMessage(message, options);
+      if (item === null) continue;
+      options.onFormattedMessage?.(message, formatted.length);
+      formatted.push(item);
+    }
+    return formatted;
   }
 
   private formatSingleMessage(
@@ -188,8 +195,8 @@ export function createMessageFormatter(options: MessageFormatterOptions = {}): M
   return new MessageFormatter(options);
 }
 export function formatAgentLlmMessages(
-  messages: AiMessage[],
-  options: Pick<MessageFormatOptions, 'fenceRegistry'> = {},
+  messages: readonly AiMessage[],
+  options: Omit<MessageFormatOptions, 'nativeTools'> = {},
 ): NativeToolCallingMessage[] {
   return messageFormatter.format(messages, { nativeTools: true, ...options });
 }

@@ -5,7 +5,7 @@ import type {
   PersistentMetadata,
 } from '../../contracts';
 import type { MessageProcessingState } from './providers/base';
-import type { MessageImageInputEstimate } from './image-input-estimation';
+import { hasImageInputs, type MessageImageInputEstimate } from './image-input-estimation';
 
 function isKept(action: MessageProcessingState['action']): boolean {
   return action.startsWith('keep_');
@@ -76,11 +76,11 @@ export function buildContextTokenComponents(
 ): ContextTokenComponent[] {
   const components: ContextTokenComponent[] = [];
   for (const state of states) {
-    const imageInputs = estimateImageInputs(state.message);
-    const imageTokens = imageInputs.reduce(
+    const imageInputs = hasImageInputs(state.message) ? estimateImageInputs(state.message) : undefined;
+    const imageTokens = imageInputs?.reduce(
       (total, attachment) => total + attachment.estimatedTokens,
       0,
-    );
+    ) ?? 0;
     const messageTokens = Math.max(0, state.tokens - imageTokens);
     const componentId = `${state.originalIndex}:${state.message.id}`;
     const kept = isKept(state.action);
@@ -97,6 +97,7 @@ export function buildContextTokenComponents(
       kept,
       ...(state.message.metadata?.observationTruncation && buildTruncationFields(state, messageTokens)),
     });
+    if (!imageInputs) continue;
     for (const attachment of imageInputs) {
       components.push({
         componentId: `${componentId}:image:${attachment.attachmentIndex}`,
