@@ -16,6 +16,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [0.51.2] - 2026-12-20
+
+### Changed
+
+- Speed up default token estimates for ordinary text by using the built-in encoding's ordinary BPE path. Inputs containing a possible special token retain the existing validation and estimation fallback.
+
+---
+
 ## [0.51.1] - 2026-12-19
 
 ### Changed

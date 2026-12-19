@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { get_encoding } from 'tiktoken';
 import { TokenCalculator } from '../TokenCalculator';
 import type { AiMessage } from '../../contracts';
 import { ToolCallIdSchema } from '../../contracts';
@@ -26,6 +27,22 @@ function makeToolCallMessage(): AiMessage {
 }
 
 describe('TokenCalculator configurable estimation', () => {
+  it('keeps ordinary Unicode, literal prefixes and forbidden tokens on the same budget as tiktoken', () => {
+    const encoding = 'cl100k_base';
+    const reference = get_encoding(encoding);
+    try {
+      for (const text of ['历史记录 🧭 e\u0301', 'literal <|placeholder|>']) {
+        expect(TokenCalculator.estimateTokensPrecise(text, encoding)).toBe(reference.encode(text).length);
+      }
+      const reserved = 'prefix <|endoftext|> suffix';
+      expect(() => TokenCalculator.estimateTokensPrecise(reserved, encoding)).toThrow();
+      expect(TokenCalculator.estimateTokens(reserved, { encoding, avgCharsPerToken: 4 }))
+        .toBe(Math.ceil(reserved.length / 4));
+    } finally {
+      reference.free();
+    }
+  });
+
   it('uses avgCharsPerToken as the fallback estimator when no encoding is provided', () => {
     expect(TokenCalculator.estimateTokens('123456789', { avgCharsPerToken: 3 })).toBe(3);
   });

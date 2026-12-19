@@ -81,7 +81,9 @@ export class TokenCalculator {
   public static estimateTokensPrecise(text: string | null | undefined, encoding: string): number {
     if (!text) return 0;
     const encoder = this.getEncoder(encoding);
-    return encoder.encode(text).length;
+    // 六种内置词表的特殊词都以 <| 开头。只对可能包含特殊词的输入付出逐次构建校验正则的成本。
+    // 不在这里判定完整词，禁用词仍由 tiktoken 拒绝并交给上层按配置估算。
+    return text.includes('<|') ? encoder.encode(text).length : encoder.encode_ordinary(text).length;
   }
 
   public static estimateMessageTokens(
