@@ -300,9 +300,12 @@ function readStringArray(value: unknown, key: string): string[] {
 
 function fingerprintReplacementPlan(ids: readonly string[]): string {
   let hash = 0x811c9dc5;
-  for (const character of ids.join('\u0000')) {
-    hash ^= character.charCodeAt(0);
-    hash = Math.imul(hash, 0x01000193);
+  // 历史指纹按码点取首个 UTF-16 单元。逐段处理，保留 ID 之间的 NUL，避免拼出整份长字符串。
+  for (let i = 0; i < ids.length; i++) {
+    if (i > 0) hash = Math.imul(hash, 0x01000193);
+    for (const character of ids[i]) {
+      hash = Math.imul(hash ^ character.charCodeAt(0), 0x01000193);
+    }
   }
   return `context_compaction_${(hash >>> 0).toString(16).padStart(8, '0')}`;
 }

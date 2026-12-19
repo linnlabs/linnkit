@@ -8,6 +8,7 @@ import type {
   HistorySummaryEvent,
   ObservationTruncationMeta,
   RuntimeEvent,
+  RuntimeResourceRef,
   ToolCallDecisionEvent as RuntimeToolCallDecisionEvent,
   ToolOutputEvent as RuntimeToolOutputEvent,
 } from '../../contracts';
@@ -95,49 +96,66 @@ export function applyRuntimeEventToMemory(event: RuntimeEvent, memory: Conversat
  * 分别维护 switch 会让 durable history 与 live memory 再次产生语义漂移。
  */
 export function projectRuntimeEventToAiMessage(event: RuntimeEvent): AiMessage | null {
-  let projected: AiMessage | null = null;
-  const memory: ConversationMemoryPort = {
-    addUserMessage(content, id, attachments) {
-      projected = {
-        id: id ?? event.id,
-        role: 'user',
-        type: 'user_input',
-        content,
-        timestamp: event.timestamp,
-        ...(attachments ? { attachments } : {}),
-      };
-    },
-    addAssistantMessage(content, type, metadata, id) {
-      projected = {
-        id: id ?? event.id,
-        role: 'assistant',
-        type,
-        content: content ?? '',
-        timestamp: event.timestamp,
-        ...(metadata ? { metadata } : {}),
-      };
-    },
-    addToolResponse(toolCallId, content, toolName, id, attachments, metadata) {
-      projected = {
-        id: id ?? event.id,
-        role: 'tool',
-        type: 'tool_output',
-        content,
-        timestamp: event.timestamp,
-        metadata: {
-          tool_call_id: ToolCallIdSchema.parse(toolCallId),
-          tool_name: toolName,
-          ...metadata,
-        },
-        ...(attachments ? { attachments } : {}),
-      };
-    },
-    appendMessage(message) {
-      projected = message;
-    },
-  };
+  const memory = new MessageProjection(event);
   applyRuntimeEventToMemory(event, memory);
-  return projected;
+  return memory.message;
+}
+
+// 每个事件独立接收一次投影。方法由原型共享，长历史不再逐条创建捕获事件的闭包。
+class MessageProjection implements ConversationMemoryPort {
+  message: AiMessage | null = null;
+
+  constructor(private readonly event: RuntimeEvent) {}
+
+  addUserMessage(content: string, id?: string, attachments?: RuntimeResourceRef[]): void {
+    this.message = {
+      id: id ?? this.event.id,
+      role: 'user',
+      type: 'user_input',
+      content,
+      timestamp: this.event.timestamp,
+      ...(attachments ? { attachments } : {}),
+    };
+  }
+
+  addAssistantMessage(
+    content: string | null,
+    type: 'thought' | 'final_answer' | 'tool_calls',
+    metadata?: AiMessage['metadata'],
+    id?: string,
+  ): void {
+    this.message = {
+      id: id ?? this.event.id,
+      role: 'assistant',
+      type,
+      content: content ?? '',
+      timestamp: this.event.timestamp,
+      ...(metadata ? { metadata } : {}),
+    };
+  }
+
+  addToolResponse(
+    toolCallId: string, content: string, toolName: string, id?: string,
+    attachments?: RuntimeResourceRef[], metadata?: AiMessage['metadata'],
+  ): void {
+    this.message = {
+      id: id ?? this.event.id,
+      role: 'tool',
+      type: 'tool_output',
+      content,
+      timestamp: this.event.timestamp,
+      metadata: {
+        tool_call_id: ToolCallIdSchema.parse(toolCallId),
+        tool_name: toolName,
+        ...metadata,
+      },
+      ...(attachments ? { attachments } : {}),
+    };
+  }
+
+  appendMessage(message: AiMessage): void {
+    this.message = message;
+  }
 }
 
 function applyToolCallDecision(event: RuntimeToolCallDecisionEvent, memory: ConversationMemoryPort): void {

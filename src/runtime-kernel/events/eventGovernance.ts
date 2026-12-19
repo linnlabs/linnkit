@@ -166,7 +166,24 @@ export function shouldReplayRuntimeEventToUi(event: RuntimeEvent): boolean {
 }
 
 export function shouldEnterAgentContext(event: RuntimeEvent): boolean {
-  return describeRuntimeEventLifecycle(event).enterAgentContext;
+  return entersContext(event, getRuntimeEventUiProjectionKind(event));
+}
+
+// 长历史逐条筛选时只做准入判断，避免同时构造持久化、界面回放与实时分发的决定。
+function entersContext(event: RuntimeEvent, kind: RuntimeEventUiProjectionKind): boolean {
+  switch (kind) {
+    case 'user_input':
+    case 'context_injection':
+    case 'tool_call_decision':
+    case 'tool_output':
+    case 'history_summary':
+      return true;
+    case 'final_answer':
+      return !isEmptyTerminalAssistantRuntimeEvent(event);
+    default:
+      // thought 是界面与审计投影。模型的 reasoning 只从 assistant_replay_parts 回放。
+      return false;
+  }
 }
 
 export function shouldCreateToolCallMessage(event: TypedEvent): boolean {
@@ -236,68 +253,6 @@ export function describeRuntimeEventLifecycle(
     uiProjectionKind !== 'final_answer_reset' &&
     uiProjectionKind !== 'unsupported';
 
-  const enterAgentContext = (() => {
-    if (uiProjectionKind === 'unsupported') {
-      return false;
-    }
-
-    if (isSubRunTraceRuntimeEvent(event)) {
-      return false;
-    }
-
-    if (isRunExecutionMetricsRuntimeEvent(event)) {
-      return false;
-    }
-
-    if (isContextUsageSnapshotRuntimeEvent(event)) {
-      return false;
-    }
-
-    if (event.type === 'error' || event.type === 'llm_retry') {
-      return false;
-    }
-
-    if (isRequiresUserInteractionRuntimeEvent(event)) {
-      return false;
-    }
-
-    if (isAuditEnvelopeRuntimeEvent(event)) {
-      return false;
-    }
-
-    if (isControlRuntimeEvent(event)) {
-      return false;
-    }
-
-    if (isHiddenUserInputEvent(event)) {
-      return false;
-    }
-
-    if (isToolProcessEvent(event)) {
-      return false;
-    }
-
-    if (event.type === 'thought') {
-      // thought 是供 UI / 审计消费的流式投影；模型侧 reasoning 的唯一事实源
-      // 是同一次 Assistant 产出的 assistant_replay_parts，不能重复进入 Prompt。
-      return false;
-    }
-
-    if (event.type === 'final_answer_chunk') {
-      return false;
-    }
-
-    if (event.type === 'final_answer_reset') {
-      return false;
-    }
-
-    if (isEmptyTerminalAssistantRuntimeEvent(event)) {
-      return false;
-    }
-
-    return true;
-  })();
-
   const realtimeChannel: RuntimeEventRealtimeChannel = (() => {
     switch (uiProjectionKind) {
       case 'thought':
@@ -330,7 +285,7 @@ export function describeRuntimeEventLifecycle(
     uiProjectionKind,
     persist,
     replayToUi,
-    enterAgentContext,
+    enterAgentContext: entersContext(event, uiProjectionKind),
     realtimeChannel,
   };
 }

@@ -10,9 +10,9 @@ interface TokenUsageCalibrationState {
   route?: TokenRoute;
   sampleCount: number;
   coefficient?: number;
-  minSamples?: number;
-  minCoefficient?: number;
-  maxCoefficient?: number;
+  minSamples: number;
+  minCoefficient: number;
+  maxCoefficient: number;
   sampleLedgerEntryIds?: string[];
 }
 
@@ -46,6 +46,7 @@ export function buildTokenUsageCalibrationState(
   input: BuildTokenUsageCalibrationInput,
 ): TokenUsageCalibrationState {
   const enabled = input.policy?.enabled === true;
+  // 构造校准状态时统一补齐策略值，逐消息追踪无需再判空或展开临时对象。
   const minSamples = input.policy?.minSamples ?? DEFAULT_MIN_SAMPLES;
   const minCoefficient = input.policy?.minCoefficient ?? DEFAULT_MIN_COEFFICIENT;
   const maxCoefficient = input.policy?.maxCoefficient ?? DEFAULT_MAX_COEFFICIENT;
@@ -118,9 +119,9 @@ export function calibrateTokenEstimate(input: CalibrateTokenEstimateInput): Cali
       ...(state.route ? { route: state.route } : {}),
       sampleCount: state.sampleCount,
       ...(state.coefficient !== undefined ? { coefficient: state.coefficient } : {}),
-      ...(state.minSamples !== undefined ? { minSamples: state.minSamples } : {}),
-      ...(state.minCoefficient !== undefined ? { minCoefficient: state.minCoefficient } : {}),
-      ...(state.maxCoefficient !== undefined ? { maxCoefficient: state.maxCoefficient } : {}),
+      minSamples: state.minSamples,
+      minCoefficient: state.minCoefficient,
+      maxCoefficient: state.maxCoefficient,
       localEstimateTokens,
       calibratedEstimateTokens,
       deltaTokens: calibratedEstimateTokens - localEstimateTokens,

@@ -76,6 +76,23 @@ function validCheckpoint(): string {
 }
 
 describe('selectContextCompactionCandidate', () => {
+  it('包含非 BMP 字符的历史在重新生成压缩计划时沿用原指纹', () => {
+    const candidate = selectContextCompactionCandidate({
+      messages: [
+        message({ id: '前🍊', role: 'user', type: 'user_input', timestamp: 1 }),
+        message({ id: '答🧡', role: 'assistant', type: 'final_answer', timestamp: 2 }),
+        message({ id: 'current', role: 'user', type: 'user_input', timestamp: 3 }),
+      ],
+      totalBudget: 10,
+      inputBudgetTokens: 10,
+      policy: resolveContextCompactionPolicy(undefined),
+      mustKeepPolicy: DEFAULT_MUST_KEEP_POLICY,
+      estimateTokens,
+    });
+    expect(candidate?.plan.replacedMessageIds).toEqual(['前🍊', '答🧡']);
+    expect(candidate?.plan.fingerprint).toBe('context_compaction_1430af8a');
+  });
+
   it('把大批工具回执作为单个原子压缩单元，并原样保留最近批次', () => {
     const oldest = toolGroup('large', 10, 12);
     const latest = toolGroup('latest', 40, 12);

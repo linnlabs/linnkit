@@ -261,7 +261,7 @@ Host 如持久化 compact trace，必须同时保存共享 retry/failure payload
 | `tool_process` | ✗ | ✗ | ✗ | ✓ |
 | `tool_output` | ✓ | ✓ | ✓ | ✓ |
 | `thought`（增量）| ✗ | ✗ | ✗ | ✓ |
-| `thought`（完成）| ✓ | ✓ | ✓ | ✓ |
+| `thought`（完成）| ✓ | ✓ | ✗ | ✓ |
 | `tool_call_decision` | ✓ | ✓ | ✓ | ✓ |
 | `requires_user_interaction` | ✓ | ✓ | ✗ | ✓ |
 | `history_summary` | ✓ | ✓ | ✓ | ✓ |
@@ -269,6 +269,8 @@ Host 如持久化 compact trace，必须同时保存共享 retry/failure payload
 | `run_execution_metrics` | ✓ | ✓ | ✗ | ✓ |
 | `llm_retry` / `error` | ✓ | ✓ | ✗ | ✓ |
 | `audit_envelope` | ✓ | ✗ | ✗ | ✗ |
+
+上下文筛选与完整生命周期判断共用同一条准入规则。隐藏的用户输入、空答复和 `thought` 不单独进入模型历史。工具调用前的 `final_answer` 封口由消息投影合并到后续决策，保留原始回放顺序。
 
 `final_answer` 仍进入 realtime channel，但它不是第二条正文输入，只用于验证 chunk 聚合结果与规范身份、记录封口原因并结束该 answer segment。它不得替换 live message id。只有 `completion_reason=terminal` 可以被 settlement、复制与操作栏视为最终交付；`tool_call` 和 `interrupted` 仍可展示，但不得冒充终答。缺少 chunk 的非空完整答案是协议错误，不能静默渲染。
 

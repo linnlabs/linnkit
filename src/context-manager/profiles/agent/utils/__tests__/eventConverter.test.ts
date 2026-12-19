@@ -118,7 +118,9 @@ describe('agent/utils/eventConverter.convertEventsToAiMessages', () => {
     ];
 
     for (const event of samples) {
-      if (runtimeEvents.shouldEnterAgentContext(event)) {
+      const admitted = runtimeEvents.shouldEnterAgentContext(event);
+      expect(admitted).toBe(runtimeEvents.describeRuntimeEventLifecycle(event).enterAgentContext);
+      if (admitted) {
         expect(() => convertEventToAiMessage(event)).not.toThrow();
       }
     }

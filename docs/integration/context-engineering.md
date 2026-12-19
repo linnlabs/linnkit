@@ -288,7 +288,7 @@ contextPolicy: {
 
 - 只从已经 materialize、真正进入本次主 Prompt 的消息中选择最老可替换区段；预处理来源历史仅用于展开替换闭包与递增摘要序号，不能虚报释放量。最新用户请求、must-keep、附件、不完整工具组与最近工具组不进入候选。
 - 工具调用按 `assistant.tool_calls + sibling tool_output` 原子组选择，不能拆开。
-- 对 `replacementSourceIds` 和旧摘要的 `replacedMessageIds` 计算来源闭包。
+- 对 `replacementSourceIds` 和旧摘要的 `replacedMessageIds` 计算来源闭包。替换计划的指纹按有序 ID 逐段累积，保留既有分隔符与 Unicode 遍历规则。
 - 校验模型输出的固定摘要格式与 token 上限，创建尚未发布的 `history_summary` draft，并用 draft 重建上下文。
 
 Graph tick pipeline 负责带副作用的完整事务：

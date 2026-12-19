@@ -16,6 +16,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [0.51.1] - 2026-12-19
+
+### Changed
+
+- Long history replay evaluates only the context admission rule and shares projection methods across events. Message state remains local to each event.
+- Token calibration reuses resolved policy values. Compaction fingerprints process ordered IDs incrementally with the same delimiters and Unicode semantics.
+- Corrected the realtime guide to reflect that completed thoughts do not enter the prompt as separate messages.
+
+---
+
 ## [0.51.0] - 2026-12-19
 
 ### Added
