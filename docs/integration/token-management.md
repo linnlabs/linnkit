@@ -72,6 +72,8 @@ fallback 仍保留主调用已决定的输出量，不重建另一套 Prompt；�
 EventStore，Host 需要历史恢复时应持久化 execution 最终 `run_execution_metrics.context_usage`。完整生命周期见
 [`realtime.md`](./realtime.md)。
 
+最终消息的校准估算在一次构建内按消息对象复用，供图片准入、压缩计划和用量分布读取。分词端口对同一模型、同一消息应给出稳定结果。预处理来源与裁剪后的最终消息即使 ID 相同也不能混用。下一次构建、更新模型或重建摘要后重新计算。远端计数和最终请求的计量仍分别执行。
+
 ## 4. `ContextBuildResult.tokenUsage` 怎么读
 
 `ContextBuildResult.tokenUsage.used` 是“本次最终上下文的展示用 token 数”。它现在会同时带：

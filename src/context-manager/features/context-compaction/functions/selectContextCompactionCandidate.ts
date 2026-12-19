@@ -33,11 +33,7 @@ export function selectContextCompactionCandidate(
 ): ContextCompactionCandidate | undefined {
   if (!input.policy.enabled || input.messages.length === 0) return undefined;
 
-  const messages = [...input.messages];
-  const replacementSourceMessages = dedupeMessages([
-    ...(input.replacementSourceMessages ?? messages),
-    ...messages,
-  ]);
+  const messages = input.messages;
   const groups = buildToolInteractionGroupsFromMessages(messages);
   const completeGroups = groups.filter(group => group.isComplete);
   const retainedCompleteGroups = input.policy.keepLatestToolGroups === 0
@@ -155,10 +151,14 @@ export function selectContextCompactionCandidate(
     ...(latestSummary ? [latestSummary] : []),
     ...selectedMessages,
   ]);
-  const replacedMessageIds = collectReplacementClosure(
-    replacementSourceMessages,
-    replacementMessages,
-  );
+  // 只有候选成立才展开替换来源。同 ID 优先保留预处理视图中的来源关系，不能让最终视图覆盖它。
+  const sources = new Map<string, AiMessage>();
+  for (const list of [input.replacementSourceMessages ?? [], messages]) {
+    for (const message of list) {
+      if (!sources.has(message.id)) sources.set(message.id, message);
+    }
+  }
+  const replacedMessageIds = collectReplacementClosure(sources, replacementMessages);
   // 压缩模型会看到本 tick 的完整最终 Prompt；plan 只负责 durable 替换范围，
   // 不再维护一份可能与真实模型输入漂移的“摘要锚点”消息子集。
   const sourceMessageIds = messages.map(message => message.id);
@@ -168,11 +168,8 @@ export function selectContextCompactionCandidate(
     replacedMessageIds,
     originalMessageCount: replacementMessages.length,
     includedOldSummary: latestSummary !== undefined,
-    nextSummarySeq: nextSummarySeq(replacementSourceMessages),
-    sourceTokenEstimate: messages.reduce(
-      (total, message) => total + input.estimateTokens(message),
-      0,
-    ),
+    nextSummarySeq: nextSummarySeq(sources.values()),
+    sourceTokenEstimate: currentTokenEstimate,
     replacedTokenEstimate: replacementMessages.reduce(
       (total, message) => total + input.estimateTokens(message),
       0,
@@ -234,10 +231,9 @@ function collectProtectedMessageIds(input: {
 }
 
 function collectReplacementClosure(
-  allMessages: readonly AiMessage[],
+  messageById: ReadonlyMap<string, AiMessage>,
   selectedMessages: readonly AiMessage[],
 ): string[] {
-  const messageById = new Map(allMessages.map(message => [message.id, message]));
   const ids = new Set<string>();
   const visit = (id: string): void => {
     if (ids.has(id)) return;
@@ -282,13 +278,12 @@ function findLatestHistorySummary(messages: readonly AiMessage[]): AiMessage | u
     }, undefined);
 }
 
-function nextSummarySeq(messages: readonly AiMessage[]): number {
-  return messages.reduce(
-    (latest, message) => message.type === 'history_summary'
-      ? Math.max(latest, message.metadata?.summarySeq ?? 0)
-      : latest,
-    0,
-  ) + 1;
+function nextSummarySeq(messages: Iterable<AiMessage>): number {
+  let latest = 0;
+  for (const message of messages) {
+    if (message.type === 'history_summary') latest = Math.max(latest, message.metadata?.summarySeq ?? 0);
+  }
+  return latest + 1;
 }
 
 function hasAttachments(message: AiMessage): boolean {

@@ -20,6 +20,7 @@ import {
 } from '../../../shared/context-result';
 import { getAgentBuildPhaseByProviderName } from './functions/providerPhase';
 import { ContextTraceCollector, type ContextTrace } from '../../../shared/context-trace';
+import { hasImageInputs } from '../../../shared/image-input-estimation';
 import { buildContextTokenComponents } from '../../../shared/context-token-components';
 import type {
   AgentSpecContextPolicy,
@@ -251,10 +252,18 @@ export class AgentContextManager extends ContextManagerBase<
       );
       contextTrace?.recordTokenComponents(tokenComponents);
       const tokenEstimate = this.buildContextTokenEstimate(finalMessages, finalTokens);
-      const imageInputAdmissionEvidence = this.buildImageInputAdmissionEvidence(
-        finalMessages,
-        totalBudget,
-      );
+      // 只在本次构建的最终视图内共享。Provider 可改写内容和元数据，不能按原始 ID 复用裁剪前的估算。
+      const estimates = new Map<AiMessage, number>();
+      const estimateFinalTokens = (message: AiMessage): number => {
+        const known = estimates.get(message);
+        if (known !== undefined) return known;
+        const tokens = this.estimateTokens(message);
+        estimates.set(message, tokens);
+        return tokens;
+      };
+      const imageInputAdmissionEvidence = finalMessages.some(hasImageInputs)
+        ? this.buildImageInputAdmissionEvidence(finalMessages, totalBudget, estimateFinalTokens)
+        : undefined;
       const contextCompactionPolicy = resolveContextCompactionPolicy(
         traceOptions?.effectiveContextPolicy?.compaction,
       );
@@ -267,7 +276,7 @@ export class AgentContextManager extends ContextManagerBase<
         mustKeepPolicy:
           contextPolicyToMustKeepPolicy(traceOptions?.effectiveContextPolicy)
           ?? DEFAULT_MUST_KEEP_POLICY,
-        estimateTokens: message => this.estimateTokens(message),
+        estimateTokens: estimateFinalTokens,
       });
       
       const endTime = performance.now();
@@ -291,6 +300,7 @@ export class AgentContextManager extends ContextManagerBase<
         buildStats,
         this.buildTokenUsageMeasurement(remoteCount.trace),
         contextCompactionPolicy,
+        estimateFinalTokens,
         contextTrace?.build(finalMessages, finalTokens),
         tokenEstimate,
         tokenComponents,
@@ -385,6 +395,7 @@ export class AgentContextManager extends ContextManagerBase<
     buildStats: AgentContextBuildStats,
     tokenUsageMeasurement: ContextBuildTokenUsageMeasurement,
     contextCompactionPolicy: ResolvedContextCompactionPolicy,
+    estimateFinalTokens: (message: AiMessage) => number,
     contextTrace?: ContextTrace,
     tokenEstimate?: ContextBuildTokenEstimate,
     tokenComponents?: ContextTokenComponent[],
@@ -404,7 +415,7 @@ export class AgentContextManager extends ContextManagerBase<
       strategiesApplied,
       buildStats,
       enableBuildStats: this.config.ENABLE_BUILD_STATS,
-      estimateTokens: message => this.estimateTokens(message),
+      estimateTokens: estimateFinalTokens,
       coreTypes: this.config.CORE_MESSAGE_TYPES,
       recommendations,
       tokenUsageMeasurement,
@@ -423,6 +434,7 @@ export class AgentContextManager extends ContextManagerBase<
   private buildImageInputAdmissionEvidence(
     finalMessages: readonly AiMessage[],
     inputBudget: number,
+    estimateFinalTokens: (message: AiMessage) => number,
   ): ImageInputAdmissionEvidence | undefined {
     let nonImageEstimatedTokens = 0;
     let initialProfileId: string | undefined;
@@ -434,7 +446,7 @@ export class AgentContextManager extends ContextManagerBase<
         (total, attachment) => total + attachment.estimatedTokens,
         0,
       );
-      nonImageEstimatedTokens += Math.max(0, this.estimateTokens(message) - imageTokens);
+      nonImageEstimatedTokens += Math.max(0, estimateFinalTokens(message) - imageTokens);
       for (const imageInput of imageInputs) {
         if (initialProfileId && initialProfileId !== imageInput.profileId) {
           throw new Error('Image input estimator returned multiple profiles for one active model.');

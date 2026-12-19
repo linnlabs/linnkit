@@ -16,6 +16,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [0.50.2] - 2026-12-19
+
+### Changed
+
+- Context builds reuse calibrated token estimates for the same final message
+  within one build. Image admission, compaction planning and usage breakdowns
+  share those estimates. A new build always measures its own final messages.
+- Text histories skip image admission calculations and tool grouping when
+  there are no matching inputs. Context builds also avoid copying provider
+  states when tracing is off and allocate fewer intermediate token records.
+
+---
+
 ## [0.50.1] - 2026-12-13
 
 ### Fixed

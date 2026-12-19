@@ -74,15 +74,18 @@ export function buildContextTokenComponents(
   states: ReadonlyArray<MessageProcessingState>,
   estimateImageInputs: (message: AiMessage) => readonly MessageImageInputEstimate[] = () => [],
 ): ContextTokenComponent[] {
-  return states.flatMap((state) => {
+  const components: ContextTokenComponent[] = [];
+  for (const state of states) {
     const imageInputs = estimateImageInputs(state.message);
     const imageTokens = imageInputs.reduce(
       (total, attachment) => total + attachment.estimatedTokens,
       0,
     );
     const messageTokens = Math.max(0, state.tokens - imageTokens);
-    const messageComponent: ContextTokenComponent = {
-      componentId: `${state.originalIndex}:${state.message.id}`,
+    const componentId = `${state.originalIndex}:${state.message.id}`;
+    const kept = isKept(state.action);
+    components.push({
+      componentId,
       kind: classifyMessage(state.message),
       tokens: messageTokens,
       source: 'local-estimate',
@@ -91,29 +94,31 @@ export function buildContextTokenComponents(
       messageId: state.message.id,
       role: state.message.role,
       action: state.action,
-      kept: isKept(state.action),
-      ...buildTruncationFields(state, messageTokens),
-    };
-    const attachmentComponents: ContextTokenComponent[] = imageInputs.map(attachment => ({
-      componentId: `${state.originalIndex}:${state.message.id}:image:${attachment.attachmentIndex}`,
-      kind: 'image-attachment',
-      tokens: attachment.estimatedTokens,
-      source: 'local-estimate',
-      confidence: 'estimate',
-      label: 'image-attachment',
-      messageId: state.message.id,
-      role: state.message.role,
-      action: state.action,
-      kept: isKept(state.action),
-      attachmentId: attachment.attachmentId,
-      resourceId: attachment.resourceId,
-      placement: attachment.placement,
-      attachmentIndex: attachment.attachmentIndex,
-      width: attachment.width,
-      height: attachment.height,
-      profileId: attachment.profileId,
-      estimatorVersion: attachment.estimatorVersion,
-    }));
-    return [messageComponent, ...attachmentComponents];
-  });
+      kept,
+      ...(state.message.metadata?.observationTruncation && buildTruncationFields(state, messageTokens)),
+    });
+    for (const attachment of imageInputs) {
+      components.push({
+        componentId: `${componentId}:image:${attachment.attachmentIndex}`,
+        kind: 'image-attachment',
+        tokens: attachment.estimatedTokens,
+        source: 'local-estimate',
+        confidence: 'estimate',
+        label: 'image-attachment',
+        messageId: state.message.id,
+        role: state.message.role,
+        action: state.action,
+        kept,
+        attachmentId: attachment.attachmentId,
+        resourceId: attachment.resourceId,
+        placement: attachment.placement,
+        attachmentIndex: attachment.attachmentIndex,
+        width: attachment.width,
+        height: attachment.height,
+        profileId: attachment.profileId,
+        estimatorVersion: attachment.estimatorVersion,
+      });
+    }
+  }
+  return components;
 }

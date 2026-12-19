@@ -1,4 +1,4 @@
-import type { AiMessage } from '../../contracts';
+import type { AiMessage, RuntimeResourceRef } from '../../contracts';
 import type {
   LlmImageInputEstimatorPort,
   LlmImageInputPlacement,
@@ -17,12 +17,16 @@ export interface MessageImageInputEstimate {
   readonly estimatorVersion: string;
 }
 
+export function hasImageInputs(message: AiMessage): message is AiMessage & { attachments: RuntimeResourceRef[] } {
+  return 'attachments' in message && Boolean(message.attachments?.length);
+}
+
 export function estimateMessageImageInputs(params: {
   readonly message: AiMessage;
   readonly activeModelId?: string;
   readonly estimator?: LlmImageInputEstimatorPort;
 }): MessageImageInputEstimate[] {
-  if (!('attachments' in params.message) || !params.message.attachments?.length) return [];
+  if (!hasImageInputs(params.message)) return [];
   const activeModelId = params.activeModelId;
   const estimator = params.estimator;
   if (!activeModelId || !estimator) {

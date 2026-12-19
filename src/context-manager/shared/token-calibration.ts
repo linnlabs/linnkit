@@ -98,13 +98,17 @@ export function buildTokenUsageCalibrationState(
   };
 }
 
+// 只求数值时不构造逐条校准追踪，仍按相同的逐条上取整规则计算。
+export function calibratedTokenCount(localEstimateTokens: number, state: TokenUsageCalibrationState): number {
+  return state.enabled && state.coefficient !== undefined
+    ? Math.ceil(localEstimateTokens * state.coefficient)
+    : localEstimateTokens;
+}
+
 export function calibrateTokenEstimate(input: CalibrateTokenEstimateInput): CalibratedTokenEstimate {
   const { localEstimateTokens, state } = input;
-  const coefficient = state.coefficient;
-  const shouldApply = state.enabled && coefficient !== undefined;
-  const calibratedEstimateTokens = shouldApply
-    ? Math.ceil(localEstimateTokens * coefficient)
-    : localEstimateTokens;
+  const shouldApply = state.enabled && state.coefficient !== undefined;
+  const calibratedEstimateTokens = calibratedTokenCount(localEstimateTokens, state);
 
   return {
     tokens: calibratedEstimateTokens,

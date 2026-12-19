@@ -197,6 +197,38 @@ describe('AgentContextManager image input budget', () => {
     expect(result.contextTrace?.tokenComponents).toEqual(result.tokenComponents);
   });
 
+  it('同一最终视图的用量、图片准入和压缩计划保持一致，换模型后重算同一份历史', async () => {
+    const registry = new ContextProviderRegistry();
+    registry.register(new AgentCoreContextProvider());
+    registry.register(new AgentWorkingMemoryProvider());
+    const manager = new AgentContextManager({
+      providerRegistry: registry,
+      tokenizer: { ...tokenizer, estimateMessage: (_, model) => model === 'first' ? 5 : 9 },
+      imageInputEstimator: estimator,
+    });
+    const messages: AiMessage[] = [
+      { id: 'old', role: 'user', type: 'user_input', content: '问题', timestamp: 1 },
+      { id: 'answer', role: 'assistant', type: 'final_answer', content: '回答', timestamp: 2 },
+      { id: 'last', role: 'user', type: 'user_input', content: '看图', timestamp: 3, attachments: [imageRef] },
+    ];
+    for (const model of ['first', 'second']) {
+      manager.updateTokenizerModelId(model);
+      const result = await manager.buildContextFromPreprocessedMessages(
+        { promptKey: 'default', query: '看图' }, messages, 1000,
+      );
+      const textTokens = model === 'first' ? 5 : 9;
+      const total = textTokens * 3 + 100;
+      expect(result.imageInputAdmissionEvidence?.nonImageEstimatedTokens).toBe(textTokens * 3);
+      expect(result.contextCompactionCandidate?.plan).toMatchObject({
+        replacedMessageIds: ['old', 'answer'],
+        sourceTokenEstimate: total,
+        replacedTokenEstimate: textTokens * 2,
+      });
+      expect(result.tokenUsage.used).toBe(total);
+      expect(Object.values(result.processingStats.tokenDistribution).reduce((a, b) => a + b, 0)).toBe(total);
+    }
+  });
+
   it('含图时不调用 pre-materialization remote counter，并记录稳定 local-only 原因', async () => {
     const countMessages = vi.fn<TokenCounterPort['countMessages']>();
     const manager = createManager({ countMessages });

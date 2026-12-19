@@ -69,6 +69,10 @@ function isToolCallRecord(value: unknown): value is ToolCallRecord {
   return typeof value.id === 'string' && value.id.trim().length > 0;
 }
 
+function isToolCallMessage(message: AiMessage): boolean {
+  return message.role === 'assistant' && message.type === 'tool_calls';
+}
+
 function getToolCalls(message: AiMessage): ToolCallRecord[] {
   const toolCalls = message.metadata?.tool_calls;
   if (!Array.isArray(toolCalls)) {
@@ -148,7 +152,7 @@ function buildToolInteractionGroups<T>(
       activeToolCalls.clear();
     }
 
-    if (message.role === 'assistant' && message.type === 'tool_calls') {
+    if (isToolCallMessage(message)) {
       const toolCalls = getToolCalls(message);
       if (toolCalls.length === 0) {
         continue;
@@ -285,7 +289,7 @@ export function collectToolInteractionGroups<T extends MessageProcessingState>(
 }
 
 export function buildToolInteractionGroupsFromMessages(
-  messages: AiMessage[],
+  messages: readonly AiMessage[],
   options: {
     startIndex?: number;
     endIndexExclusive?: number;
@@ -293,6 +297,7 @@ export function buildToolInteractionGroupsFromMessages(
 ): ToolInteractionGroup<AiMessage>[] {
   const startIndex = Math.max(0, options.startIndex ?? 0);
   const endIndexExclusive = Math.min(messages.length, options.endIndexExclusive ?? messages.length);
+  if (!messages.some(isToolCallMessage)) return [];
   const entries = messages.slice(startIndex, endIndexExclusive).map((message, orderIndex) => ({
     value: message,
     originalIndex: startIndex + orderIndex,
@@ -305,6 +310,7 @@ export function buildToolInteractionGroupsFromStates(
   states: MessageProcessingState[],
   options: ToolInteractionGroupBuildOptions = {},
 ): ToolInteractionGroup<MessageProcessingState>[] {
+  if (!states.some(state => isToolCallMessage(state.message))) return [];
   const normalizedPositions = getNormalizedStatePositions(states);
   const entries = states.map((state, orderIndex) => ({
     value: state,

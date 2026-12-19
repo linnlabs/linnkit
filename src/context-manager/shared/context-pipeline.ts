@@ -100,7 +100,8 @@ export async function runContextPipeline<
     debug?.(`🔄 执行Provider: ${provider.name}`, { availableBudget });
 
     try {
-      const beforeStates = cloneStatesForTrace(states);
+      // Provider 会原地修改状态，只有追踪开启时需要保留执行前的快照。
+      const beforeStates = contextTrace ? cloneStatesForTrace(states) : states;
       const result = await provider.provide(states, availableBudget, providerContext);
 
       states = result.states;

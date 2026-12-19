@@ -24,10 +24,12 @@ import type { ContextTraceCollector } from './context-trace';
 import type { RemoteTokenCountTrace } from './providers/base';
 import {
   buildTokenUsageCalibrationState,
+  calibratedTokenCount,
   calibrateTokenEstimate,
 } from './token-calibration';
 import {
   estimateMessageImageInputs,
+  hasImageInputs,
   type MessageImageInputEstimate,
 } from './image-input-estimation';
 
@@ -117,11 +119,12 @@ export abstract class ContextManagerBase<
 
   protected estimateTokens(message: AiMessage): number {
     const localEstimateTokens = this.tokenizer.estimateMessage(message as LlmRequestMessage, this.tokenizerModelId);
-    const calibratedTextTokens = calibrateTokenEstimate({
-      localEstimateTokens,
-      state: this.tokenCalibrationState,
-    }).tokens;
-    return calibratedTextTokens + this.estimateImageInputs(message).reduce(
+    return calibratedTokenCount(localEstimateTokens, this.tokenCalibrationState) + this.estimateImageTokens(message);
+  }
+
+  private estimateImageTokens(message: AiMessage): number {
+    if (!hasImageInputs(message)) return 0;
+    return this.estimateImageInputs(message).reduce(
       (total, attachment) => total + attachment.estimatedTokens,
       0,
     );
@@ -129,10 +132,7 @@ export abstract class ContextManagerBase<
 
   protected estimateTextTokens(text: string): number {
     const localEstimateTokens = this.tokenizer.estimateText(text, this.tokenizerModelId);
-    return calibrateTokenEstimate({
-      localEstimateTokens,
-      state: this.tokenCalibrationState,
-    }).tokens;
+    return calibratedTokenCount(localEstimateTokens, this.tokenCalibrationState);
   }
 
   protected estimateTokensWithCalibrationTrace(message: AiMessage): {
@@ -145,10 +145,7 @@ export abstract class ContextManagerBase<
       state: this.tokenCalibrationState,
     });
     return {
-      tokens: calibrated.tokens + this.estimateImageInputs(message).reduce(
-        (total, attachment) => total + attachment.estimatedTokens,
-        0,
-      ),
+      tokens: calibrated.tokens + this.estimateImageTokens(message),
       calibrationTrace: calibrated.trace,
     };
   }
@@ -189,10 +186,7 @@ export abstract class ContextManagerBase<
     return messages.reduce(
       (total, message) => total
         + this.tokenizer.estimateMessage(message as LlmRequestMessage, this.tokenizerModelId)
-        + this.estimateImageInputs(message).reduce(
-          (imageTotal, attachment) => imageTotal + attachment.estimatedTokens,
-          0,
-        ),
+        + this.estimateImageTokens(message),
       0,
     );
   }
@@ -215,7 +209,7 @@ export abstract class ContextManagerBase<
       failureBehavior,
     };
 
-    if (input.messages.some(message => this.estimateImageInputs(message).length > 0)) {
+    if (input.messages.some(hasImageInputs)) {
       return {
         tokens: input.localEstimateTokens,
         trace: {
