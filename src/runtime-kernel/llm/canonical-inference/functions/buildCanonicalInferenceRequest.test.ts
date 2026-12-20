@@ -85,4 +85,42 @@ describe('buildCanonicalInferenceRequest', () => {
     expect(request.messages.map(message => (message.role === 'tool' ? message.tool_call_id : message.role)))
       .toEqual(['user', 'assistant', 'a', 'b', 'c', 'user']);
   });
+
+  it('回放按正文中的调用顺序稳定整理带图结果，未配对段和输入历史保持原序', () => {
+    const bytes = Uint8Array.of(1, 2, 3);
+    const toolCall = (id: string) => ({ id, type: 'function', function: { name: 'read', arguments: '{}' } });
+    const call: ResolvedLlmInputMessage = {
+      role: 'assistant', content: '', tool_calls: [toolCall('a'), toolCall('b')],
+      assistant_replay_parts: [
+        { type: 'tool_call', tool_call_id: 'b' },
+        { type: 'text', text: '继续' },
+        { type: 'tool_call', tool_call_id: 'a' },
+      ],
+    };
+    const messages: ResolvedLlmInputMessage[] = [
+      { role: 'assistant', content: '正文' },
+      call,
+      { role: 'tool', tool_call_id: 'a', content: '第一段' },
+      { role: 'tool', tool_call_id: 'b', content: '图', attachments: [{
+        id: 'attachment', resourceId: 'image', placement: 'tool_result_image',
+        mediaType: 'image/png', width: 1, height: 1, byteLength: bytes.length, bytes,
+      }] },
+      { role: 'tool', tool_call_id: 'a', content: '第二段' },
+      { role: 'user', content: '下一轮' },
+      call,
+      { role: 'tool', tool_call_id: 'a', content: 'A' },
+      { role: 'tool', tool_call_id: 'unknown', content: '未配对' },
+      { role: 'tool', tool_call_id: 'b', content: 'B' },
+    ];
+    const original = structuredClone(messages);
+    const { messages: output } = buildCanonicalInferenceRequest({ model_id: 'm', messages, options: {} });
+    expect(messages).toEqual(original);
+    expect(output[0]).toEqual({ role: 'assistant', parts: [{ type: 'text', text: '正文' }] });
+    expect(output.filter(m => m.role === 'tool').map(m => m.content[0])).toEqual(
+      ['图', '第一段', '第二段', 'A', '未配对', 'B'].map(text => ({ type: 'text', text })),
+    );
+    expect(output[2]).toMatchObject({
+      role: 'tool', tool_call_id: 'b', content: [{ type: 'text' }, { type: 'image', bytes }],
+    });
+  });
 });

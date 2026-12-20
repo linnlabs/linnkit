@@ -16,6 +16,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [0.52.1] - 2026-12-21
+
+### Changed
+
+- Project text and image messages directly into request blocks. Tool lookup tables are built only for replay and parallel result ordering. The runtime reorders matched tool results in its own request array while keeping the input history intact.
+
+---
+
 ## [0.52.0] - 2026-12-20
 
 ### Added

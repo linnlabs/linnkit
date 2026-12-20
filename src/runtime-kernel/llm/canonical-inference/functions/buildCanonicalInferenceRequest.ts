@@ -15,7 +15,7 @@ import type {
 } from '../../../../ports';
 import type { LlmCallOptions, ToolCall } from '../../caller.types';
 import { isRecord, toToolCalls } from '../../sidecar-replay';
-import { orderToolResultsByCall } from './orderToolResultsByCall';
+import { orderToolResultsByCallInPlace } from './orderToolResultsByCall';
 
 function imageBlock(
   attachment: ResolvedLlmImageAttachment
@@ -31,10 +31,11 @@ function contentBlocks(
   content: string,
   attachments: readonly ResolvedLlmImageAttachment[] | undefined
 ): CanonicalInferenceContentBlock[] {
-  return [
-    ...(content ? [{ type: 'text' as const, text: content }] : []),
-    ...(attachments ?? []).map(imageBlock),
-  ];
+  const blocks: CanonicalInferenceContentBlock[] = content ? [{ type: 'text', text: content }] : [];
+  if (attachments) {
+    for (const attachment of attachments) blocks.push(imageBlock(attachment));
+  }
+  return blocks;
 }
 
 function readProviderContinuations(value: unknown) {
@@ -88,9 +89,7 @@ function assistantMessage(message: unknown): CanonicalInferenceMessage {
   }
   const record = message;
   const content = typeof record['content'] === 'string' ? record['content'] : '';
-  const toolCalls = toToolCalls(record['tool_calls']);
-  const completedCalls = (toolCalls ?? []).map(completedToolCall);
-  const callsById = new Map(completedCalls.map(call => [call.id, call]));
+  const completedCalls = toToolCalls(record['tool_calls'])?.map(completedToolCall);
   const metadata = isRecord(record['metadata']) ? record['metadata'] : undefined;
   const continuation = readProviderContinuations(
     record['provider_continuations'] ??
@@ -98,6 +97,8 @@ function assistantMessage(message: unknown): CanonicalInferenceMessage {
   );
   const durableParts = record['assistant_replay_parts'] ?? metadata?.['assistant_replay_parts'];
   if (durableParts !== undefined) {
+    // 只有持久回放需要从 part 中的 ID 反查工具，普通对话无需逐条构造索引。
+    const callsById = new Map(completedCalls?.map(call => [call.id, call]));
     const parts: CanonicalAssistantReplayPart[] = AssistantReplayParts.parse(durableParts)
       .map(part => {
         if (part.type !== 'tool_call') {
@@ -134,13 +135,11 @@ function assistantMessage(message: unknown): CanonicalInferenceMessage {
       `message_type=${typeof record['type'] === 'string' ? record['type'] : 'unknown'}`
     );
   }
-  return {
-    role: 'assistant',
-    parts: [
-      ...(content ? [{ type: 'text' as const, text: content }] : []),
-      ...completedCalls.map(call => ({ type: 'tool_call' as const, call })),
-    ],
-  };
+  const parts: CanonicalAssistantReplayPart[] = content ? [{ type: 'text', text: content }] : [];
+  if (completedCalls) {
+    for (const call of completedCalls) parts.push({ type: 'tool_call', call });
+  }
+  return { role: 'assistant', parts };
 }
 
 function toolMessage(message: unknown): CanonicalInferenceMessage {
@@ -197,9 +196,11 @@ export function buildCanonicalInferenceRequest(
   input: BuildCanonicalInferenceRequestInput
 ): CanonicalInferenceRequest {
   const effort = reasoningEffort(input.options.reasoning_effort);
+  const messages = input.messages.map(projectMessage);
+  orderToolResultsByCallInPlace(messages);
   return {
     model_id: input.model_id,
-    messages: orderToolResultsByCall(input.messages.map(projectMessage)),
+    messages,
     tools: input.options.tools ?? [],
     tool_choice: input.options.tool_choice ?? 'auto',
     ...(input.options.cache_policy ? { cache_policy: input.options.cache_policy } : {}),

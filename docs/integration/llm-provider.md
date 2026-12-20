@@ -53,6 +53,9 @@ Host 设置 1500 ms 并允许 6 次网络重试时，等待依次为 1.5、3、6
 
 Canonical request 只携带 Linnkit 已经决定的事实：模型 ID、resolved messages、可移植 JSON Schema 工具、tool choice、sampling、AbortSignal 和 invocation identity。可选 `cache_policy` 只声明 system prompt 与 history summary 稳定前缀的 canonical message 结束位置；它不承载厂商 TTL、cache key 或 wire 字段。Host adapter 可将断点投影为 Provider 原生语义，不支持的 codec 必须忽略，cache miss 不得改变推理语义。API key、base URL、Provider 对象和 Provider 重试参数不能进入 Linnkit。
 
+每次投影使用独立的请求消息数组，只在这份数组内调整紧跟调用的并行工具结果。能完整配对时按调用顺序排列，
+同一调用的多条结果维持原序。有未匹配项时保留整段原序。输入历史和图片字节保持只读，纯文本无需建立工具索引。
+
 Stream 是 discriminated union：
 
 - `start`；
