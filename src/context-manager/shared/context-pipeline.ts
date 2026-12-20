@@ -1,4 +1,5 @@
 import type {
+  IContextProvider,
   MessageProcessingState,
   ProviderContext,
 } from './providers/base';
@@ -33,6 +34,8 @@ export interface RunContextPipelineOptions<
   buildStats: TStats;
   providerRegistry: ContextProviderRegistry<TConfig>;
   providerContext: TContext;
+  /** 只有所有 Provider 都只依赖数值时，才允许使用上下文中的等价计数方法。 */
+  usesOnlyTokenCounts?: (provider: IContextProvider<TConfig>) => boolean;
   estimateTokens: (message: AiMessage) => {
     tokens: number;
     tokenCalibration?: TokenUsageCalibrationTrace;
@@ -73,6 +76,10 @@ export async function runContextPipeline<
   } = options;
 
   let sliceStart = yieldDuringTokenization ? performance.now() : 0;
+  // 可让出事件循环时沿用估算后读取注册表的时序。启用追踪时每条消息都要保留独立的原始校准值。
+  const countOnly = !contextTrace && !yieldDuringTokenization && options.usesOnlyTokenCounts;
+  const initialProviders = countOnly ? providerRegistry.getAllProviders() : undefined;
+  const compact = countOnly && initialProviders?.every(countOnly);
   let states = new Array<MessageProcessingState>(messages.length);
   for (let index = 0; index < messages.length; index++) {
     if (yieldDuringTokenization && index > 0 && index % CLOCK_CHECK_INTERVAL === 0
@@ -81,13 +88,19 @@ export async function runContextPipeline<
       sliceStart = performance.now();
     }
     const message = messages[index];
+    if (compact) {
+      // 工作记忆会逐条写入 phase，预留位置避免随后为每条状态扩容。
+      const tokens = providerContext.estimateTokens(message);
+      states[index] = { message, originalIndex: index, action: 'skip', tokens, phase: undefined };
+      continue;
+    }
     const { tokens, tokenCalibration } = estimateTokens(message);
     states[index] = tokenCalibration
       ? { message, originalIndex: index, action: 'skip', tokens, tokenCalibration }
       : { message, originalIndex: index, action: 'skip', tokens };
   }
 
-  const providers = providerRegistry.getAllProviders();
+  const providers = initialProviders ?? providerRegistry.getAllProviders();
   let availableBudget = totalBudget;
   const allStrategiesApplied = new Set<string>();
 

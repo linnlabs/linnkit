@@ -23,6 +23,7 @@ import type {
   AgentSpecContextPolicy,
   AiMessage,
   ContextCompactionPlan,
+  DeferContextCompaction,
   HistorySummaryEvent,
   RuntimeEvent,
   TokenRoute,
@@ -290,6 +291,7 @@ export class AgentMessageOrchestrator {
     history: RuntimeEvent[],
     toolManager: ToolManager,
     extraOptions?: {
+      deferContextCompaction?: DeferContextCompaction;
       promptBudgetLimits: {
         modelContextWindowTokens: number;
         modelMaxOutputTokens: number;
@@ -353,6 +355,7 @@ export class AgentMessageOrchestrator {
         preprocessResult.messages,
         contextPolicy,
         promptBudget,
+        extraOptions?.deferContextCompaction,
       );
       this.debug('Context built', { afterContextCount: contextResult.messages.length });
 
@@ -470,6 +473,7 @@ export class AgentMessageOrchestrator {
     messages: AiMessage[],
     contextPolicy?: AgentSpecContextPolicy,
     promptBudget?: EffectivePromptBudget,
+    deferContextCompaction?: DeferContextCompaction,
   ): Promise<ContextBuildResult> {
     const resolvedTotalBudget =
       promptBudget?.messageBudgetTokens
@@ -481,6 +485,7 @@ export class AgentMessageOrchestrator {
       resolvedTotalBudget,
       {
         policy: contextPolicy?.contextTrace,
+        deferContextCompaction,
         yieldDuringTokenization: this.options.processing.yieldDuringTokenization,
         effectiveContextPolicy: contextPolicy,
         ...(promptBudget

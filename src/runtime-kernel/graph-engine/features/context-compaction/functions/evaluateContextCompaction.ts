@@ -3,6 +3,15 @@ import type {
   EvaluateContextCompactionInput,
 } from '../definitions/contextCompactionDecision';
 
+// 保持计划生成与最终决策的触发条件一致，恰好达到水位也要生成计划。
+export function shouldPlanContextCompaction(
+  policy: EvaluateContextCompactionInput['policy'],
+  usage: EvaluateContextCompactionInput['promptUsage'],
+): boolean {
+  return policy.enabled && (usage.used_tokens > usage.input_budget_tokens
+    || usage.used_tokens / usage.input_budget_tokens >= policy.triggerRatio);
+}
+
 /** 只依据最终 Prompt 计量和 run-local 状态决定本 tick 是否压缩。 */
 export function evaluateContextCompaction(
   input: EvaluateContextCompactionInput,
@@ -12,7 +21,7 @@ export function evaluateContextCompaction(
   if (!input.policy.enabled) {
     return { kind: 'skip', reason: 'disabled', usageRatio };
   }
-  if (!hardLimitExceeded && usageRatio < input.policy.triggerRatio) {
+  if (!shouldPlanContextCompaction(input.policy, input.promptUsage)) {
     return { kind: 'skip', reason: 'below_trigger', usageRatio };
   }
   if (!input.candidateFingerprint) {

@@ -7,6 +7,24 @@ import {
 } from './graphAgentExecutorContextCompactionHarness';
 
 describe('GraphAgentExecutor context compaction', () => {
+  it('延后选择只看本轮最终计量，未触发时不生成计划，超限时仍拒绝没有替换区段的请求', async () => {
+    const graph = createHarness({ builds: [
+      { promptTokens: 79, deferSelection: true, fingerprint: 'early' },
+      { promptTokens: 80, deferSelection: true, fingerprint: 'current' },
+    ] });
+    await tickInput(graph);
+    expect(graph.select).not.toHaveBeenCalled();
+    await tickInput(graph);
+    expect(graph.select.mock.calls).toEqual([['current']]);
+    expect(graph.compactionCall).toHaveBeenCalledOnce();
+    expect(graph.committedSummaries).toHaveLength(1);
+
+    const blocked = createHarness({ builds: [{ promptTokens: 101, deferSelection: true, candidate: false }] });
+    await expect(tickInput(blocked)).rejects.toMatchObject({ code: 'llm.context.compaction_insufficient' });
+    expect(blocked.select).toHaveBeenCalledOnce();
+    expect(blocked.mainCall).not.toHaveBeenCalled();
+  });
+
   it('79% 不压缩，80% 先压缩再执行主调用', async () => {
     const below = createHarness({ builds: [{ promptTokens: 79 }] });
     await expect(tickInput(below)).resolves.toMatchObject({

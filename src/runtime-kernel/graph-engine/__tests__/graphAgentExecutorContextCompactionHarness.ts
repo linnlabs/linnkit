@@ -38,6 +38,7 @@ const measurementPolicy = {
 interface BuildScenario {
   promptTokens: number;
   candidate?: boolean;
+  deferSelection?: boolean;
   fingerprint?: string;
   summarySeq?: number;
   replaceableRangeExhausted?: boolean;
@@ -114,6 +115,7 @@ export function createContextCompactionGraphHarness(options: HarnessOptions = {}
   const committedSummaries: HistorySummaryEvent[] = [];
   const publishedSummaries: HistorySummaryEvent[] = [];
   let buildIndex = 0;
+  const select = vi.fn();
 
   const build = vi.fn(async (
     input: GraphExecutorContextBuildInput,
@@ -129,7 +131,7 @@ export function createContextCompactionGraphHarness(options: HarnessOptions = {}
       `tool-old-${summarySeq}`,
     ];
 
-    return {
+    const result: GraphExecutorContextBuildOutput = {
       llmMessages: [
         ...(previousSummary
           ? [{ role: 'system' as const, content: previousSummary.content }]
@@ -165,6 +167,15 @@ export function createContextCompactionGraphHarness(options: HarnessOptions = {}
           }
         : {}),
     };
+    if (scenario.deferSelection && input.deferContextCompaction) {
+      const { contextCompactionCandidate, ...rest } = result;
+      input.deferContextCompaction(() => {
+        select(fingerprint);
+        return contextCompactionCandidate;
+      });
+      return rest;
+    }
+    return result;
   });
 
   const applyCompaction = vi.fn(async (
@@ -309,6 +320,7 @@ export function createContextCompactionGraphHarness(options: HarnessOptions = {}
 
   return {
     executor,
+    select,
     build,
     applyCompaction,
     compactionCall,

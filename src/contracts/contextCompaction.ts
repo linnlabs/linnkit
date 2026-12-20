@@ -36,6 +36,9 @@ export interface ContextCompactionCandidate {
   readonly reminder: string;
 }
 
+/** 只在同一 tick 内传递。Graph 完成最终 Prompt 计量前，Host 保持本轮消息只读。 */
+export type DeferContextCompaction = (select: () => ContextCompactionCandidate | undefined) => void;
+
 /** 第一版统一的完整策略；AgentSpec optional 字段必须先解析成该形状再执行。 */
 export interface ResolvedContextCompactionPolicy {
   readonly enabled: boolean;

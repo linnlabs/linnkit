@@ -16,6 +16,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [0.52.0] - 2026-12-20
+
+### Added
+
+- Graph context builders can forward `deferContextCompaction` to the agent orchestrator. The runtime plans replacements only when final prompt usage triggers compaction, and releases the selector before inference. Existing builders continue to supply eager candidates.
+
+### Changed
+
+- With the built-in providers, synchronous estimation and tracing off, store just the calibrated budget per decision. Custom providers and traced runs retain individual calibration details. Final messages, per-message accounting and image admission use the full output as before.
+
+---
+
 ## [0.51.6] - 2026-12-20
 
 ### Changed

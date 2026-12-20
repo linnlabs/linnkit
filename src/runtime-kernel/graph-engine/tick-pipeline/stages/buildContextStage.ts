@@ -36,11 +36,16 @@ export function createBuildContextStage(
       'promptBudget',
       'promptUsageMeasurementPolicy',
       'llmOptions',
+      'selectContextCompaction',
       'contextCompactionCandidate',
       'contextCompactionPolicy',
     ],
     async run(ctx) {
+      let selectContextCompaction: TickPipelineContext['selectContextCompaction'];
       const contextBuildResult = await dependencies.contextBuilder.build({
+        deferContextCompaction(select) {
+          selectContextCompaction = select;
+        },
         request: ctx.request,
         history: ctx.history,
         modelId: ctx.modelId,
@@ -75,6 +80,7 @@ export function createBuildContextStage(
         contextTrace,
         promptBudget: contextBuildResult.promptBudget,
         promptUsageMeasurementPolicy: contextBuildResult.promptUsageMeasurementPolicy,
+        selectContextCompaction,
         contextCompactionCandidate: contextBuildResult.contextCompactionCandidate,
         contextCompactionPolicy: contextBuildResult.contextCompactionPolicy,
         llmOptions: contextBuildResult.promptBudget

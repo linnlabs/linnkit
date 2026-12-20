@@ -21,7 +21,7 @@ import type {
   TokenizerPort,
 } from '../../ports';
 import type { ContextTraceCollector } from './context-trace';
-import type { RemoteTokenCountTrace } from './providers/base';
+import type { IContextProvider, RemoteTokenCountTrace } from './providers/base';
 import {
   buildTokenUsageCalibrationState,
   calibratedTokenCount,
@@ -286,6 +286,7 @@ export abstract class ContextManagerBase<
     providerContext: TContext;
     getPhaseByProviderName: (providerName: string) => TPhase | null;
     contextTrace?: ContextTraceCollector;
+    usesOnlyTokenCounts?: (provider: IContextProvider<TConfig>) => boolean;
     onFinalMessageTokens?: (message: AiMessage, local: number, calibrated: number) => void;
     yieldDuringTokenization?: () => Promise<void>;
   }): Promise<RunContextPipelineResult> {
@@ -294,6 +295,7 @@ export abstract class ContextManagerBase<
       totalBudget: options.totalBudget,
       buildStats: options.buildStats,
       providerRegistry: this.providerRegistry,
+      usesOnlyTokenCounts: options.usesOnlyTokenCounts,
       providerContext: options.providerContext,
       estimateTokens: message => {
         const estimate = this.estimateTokensWithCalibrationTrace(message);

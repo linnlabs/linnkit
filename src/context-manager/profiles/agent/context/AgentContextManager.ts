@@ -7,6 +7,8 @@ import {
   AgentContextBuilderConfig
 } from './config';
 import { 
+  AgentCoreContextProvider,
+  AgentWorkingMemoryProvider,
   ProviderContext,
   ContextProviderRegistry
 } from './providers';
@@ -28,6 +30,7 @@ import type {
   AiMessage,
   ContextCompactionCandidate,
   ContextCompactionPlan,
+  DeferContextCompaction,
   ContextBuildTokenEstimate,
   ContextTokenComponent,
   PromptUsageMeasurementPolicy,
@@ -42,6 +45,7 @@ import {
   selectContextCompactionCandidate,
   validateContextCheckpoint,
   type ContextCompactionDraftPreparationResult,
+  type SelectContextCompactionCandidateInput,
 } from '../../../features/context-compaction';
 import { contextPolicyToMustKeepPolicy } from '../../../shared/agentSpecAdapter';
 import { DEFAULT_MUST_KEEP_POLICY } from '../../../shared/policies';
@@ -191,6 +195,7 @@ export class AgentContextManager extends ContextManagerBase<
     totalBudget: number,
     traceOptions?: {
       policy?: AgentSpecContextTracePolicy;
+      deferContextCompaction?: DeferContextCompaction;
       yieldDuringTokenization?: () => Promise<void>;
       effectiveContextPolicy?: AgentSpecContextPolicy;
       budgetDetails?: {
@@ -241,6 +246,9 @@ export class AgentContextManager extends ContextManagerBase<
           totalBudget,
           buildStats,
           providerContext: enhancedContext,
+          // 只有框架自带的两种实现不读取逐条校准明细。扩展类与自定义 Provider 仍能观察完整状态。
+          usesOnlyTokenCounts: provider => provider.constructor === AgentCoreContextProvider
+            || provider.constructor === AgentWorkingMemoryProvider,
           getPhaseByProviderName: getAgentBuildPhaseByProviderName,
           contextTrace,
           yieldDuringTokenization: traceOptions?.yieldDuringTokenization,
@@ -266,7 +274,7 @@ export class AgentContextManager extends ContextManagerBase<
       const contextCompactionPolicy = resolveContextCompactionPolicy(
         traceOptions?.effectiveContextPolicy?.compaction,
       );
-      const contextCompactionCandidate = selectContextCompactionCandidate({
+      const selection: SelectContextCompactionCandidateInput = {
         messages: finalMessages,
         replacementSourceMessages: preprocessedMessages,
         totalBudget,
@@ -276,7 +284,14 @@ export class AgentContextManager extends ContextManagerBase<
           contextPolicyToMustKeepPolicy(traceOptions?.effectiveContextPolicy)
           ?? DEFAULT_MUST_KEEP_POLICY,
         estimateTokens: (_message, index) => estimates[index],
-      });
+      };
+      // 最终用量还会受 reminder、工具和远程计量影响。只有 Graph 知道是否需要扫描替换区段。
+      let contextCompactionCandidate: ContextCompactionCandidate | undefined;
+      if (traceOptions?.deferContextCompaction) {
+        traceOptions.deferContextCompaction(() => selectContextCompactionCandidate(selection));
+      } else {
+        contextCompactionCandidate = selectContextCompactionCandidate(selection);
+      }
       
       const endTime = performance.now();
       buildStats.totalTime = endTime - startTime;

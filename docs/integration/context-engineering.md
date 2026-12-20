@@ -297,6 +297,8 @@ contextPolicy: {
 - 对 `replacementSourceIds` 和旧摘要的 `replacedMessageIds` 计算来源闭包。替换计划的指纹按有序 ID 逐段累积，保留既有分隔符与 Unicode 遍历规则。
 - 校验模型输出的固定摘要格式与 token 上限，创建尚未发布的 `history_summary` draft，并用 draft 重建上下文。
 
+Graph 在 build 时提供可选的 `deferContextCompaction`。Host 转交给 Agent 编排器时，Context Manager 只登记本轮的纯候选计算。Graph 计量含 reminder 的最终 Prompt 后，达到触发水位或超过硬上限才执行一次，随后释放选择器。选择使用本轮已完成的最终逐条估算，不再分词。计量前应保持来源与最终消息只读，选择器不可持久化或跨轮缓存。直接调用和没有转交该选项的 Host 仍立即取得候选。追踪、分项账本和图片准入不依赖是否压缩。
+
 Graph tick pipeline 负责带副作用的完整事务：
 
 ```text
@@ -536,6 +538,8 @@ Host 仍必须让 `assistant_part_end.text` 与该 part 已发送的 `thought_de
 - 摘要触发、工具历史截断、`ContextTrace.message-decision.tokens` 都走同一套 `TokenizerPort` 口径；context-manager 内部不应绕过它直接调用 `TokenCalculator`。
 
 Provider 处理前的预算和决策追踪使用当时的消息。处理完成后，Context Manager 按最终正文和元数据逐条估算一次，同时记录本地量和校准量。只校准文本并逐条上取整，图片单独加回。压缩候选、图片准入与分布均使用这一轮的最终结果。同一 ID 的原文不能替代改写后的消息。远端计数只更新用量来源与统计，不改变已经完成的裁剪。直接使用 `runContextPipeline` 时，`estimateFinalTokens` 可提供同口径的纯数值计量，省去最终阶段创建决策追踪的成本。重写 `runPipeline` 应透传全部选项，包括逐条的 `onFinalMessageTokens`。
+
+仅使用框架内置的核心与工作记忆 Provider 且未开启追踪和调度时，初始决策只存逐条校准后的数值。扩展 Provider、追踪与可让出执行权的构建仍提供独立的逐条校准明细。最终消息保持独立副本，仍按输出重新计数。
 
 长历史首次分词时，Host 可通过 `AgentOrchestratorOptions.processing.yieldDuringTokenization` 提供异步调度。直接构建和低层 pipeline 也接受同名选项。初始估算按批检查耗时，超过时间片后等待回调完成再继续，所有 Provider 仍只接收完整状态。未设置时保持原有调度。单条同步编码不可中断，时间片不等于延迟上限。调度期间请保持消息、模型、分词和校准配置不变。调度失败会终止构建。
 

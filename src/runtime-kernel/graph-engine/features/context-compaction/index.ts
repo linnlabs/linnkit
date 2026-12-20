@@ -11,7 +11,7 @@ export {
   buildContextCompactionTelemetryEvent,
   type BuildContextCompactionTelemetryEventInput,
 } from './functions/buildContextCompactionTelemetryEvent';
-export { evaluateContextCompaction } from './functions/evaluateContextCompaction';
+export { evaluateContextCompaction, shouldPlanContextCompaction } from './functions/evaluateContextCompaction';
 export {
   executeContextCompaction,
   type ExecuteContextCompactionInput,

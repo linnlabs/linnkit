@@ -204,6 +204,7 @@ describe('tick pipeline stage write contracts', () => {
         'promptBudget',
         'promptUsageMeasurementPolicy',
         'llmOptions',
+        'selectContextCompaction',
         'contextCompactionCandidate',
         'contextCompactionPolicy',
       ],
@@ -259,9 +260,12 @@ describe('tick pipeline stage write contracts', () => {
         'promptBudget',
         'promptUsageMeasurementPolicy',
         'imageInputAdmissionEvidence',
+        'selectContextCompaction',
+        'contextCompactionPolicy',
+        'contextCompactionCandidate',
         'signal',
       ],
-      writes: ['promptUsageCandidate'],
+      writes: ['promptUsageCandidate', 'selectContextCompaction', 'contextCompactionCandidate'],
     });
 
     const writes = await runAndExpectWrites(stage, ctx);

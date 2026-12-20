@@ -9,6 +9,7 @@ import type {
   ContextBuildTokenEstimate,
   ContextCompactionCandidate,
   ContextCompactionPlan,
+  DeferContextCompaction,
   ContextComponentTokenLedgerEntry,
   ContextTokenComponent,
   PromptUsageMeasurementPolicy,
@@ -33,6 +34,8 @@ export interface GraphExecutorContextBuildInput {
   modelId: string;
   /** `prepare_call` 对最终 tools/control 的本地估算，Context Builder 必须先从输入预算扣除。 */
   toolDefinitionTokens: number;
+  /** 转交给 Context Manager 可推迟候选选择。未转交时仍使用 build 返回的候选。 */
+  deferContextCompaction?: DeferContextCompaction;
   signal?: AbortSignal;
 }
 

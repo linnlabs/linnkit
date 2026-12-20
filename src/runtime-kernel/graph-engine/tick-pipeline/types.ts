@@ -123,6 +123,7 @@ export interface TickPipelineContext {
   llmMessages: LlmRequestMessage[];
   imageInputAdmissionEvidence?: ImageInputAdmissionEvidence;
   contextCompactionCandidate?: GraphContextCompactionCandidate;
+  selectContextCompaction?: () => GraphContextCompactionCandidate | undefined;
   contextCompactionPolicy?: ResolvedContextCompactionPolicy;
   pendingContextCompaction?: {
     attemptIndex: number;

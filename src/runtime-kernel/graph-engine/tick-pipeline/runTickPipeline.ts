@@ -29,6 +29,7 @@ const tickPipelineContextKeys = [
   'contextUsage',
   'llmMessages',
   'imageInputAdmissionEvidence',
+  'selectContextCompaction',
   'contextCompactionCandidate',
   'contextCompactionPolicy',
   'pendingContextCompaction',
