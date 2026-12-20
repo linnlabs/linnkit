@@ -386,6 +386,19 @@ describe('AgentWorkingMemoryProvider tool limits', () => {
     expect(keptCompressed).toEqual(['c_tool_4', 'c_tool_5']);
   });
 
+  it('counts the latest pair only once after a tool call', async () => {
+    const pair = makeToolPair(1);
+    const result = await new AgentWorkingMemoryProvider().provide(
+      buildStates([pair.toolCalls, pair.toolOutput]),
+      100000,
+      makeProviderContextWithPhase('post_tool_call')
+    );
+
+    expect(result.states.map(state => state.action)).toEqual(['keep_working_memory', 'keep_working_memory']);
+    expect(result.stats).toEqual({ processedCount: 2, skippedCount: 0, addedCount: 0 });
+    expect(result.tokensUsed).toBe(2);
+  });
+
   it('prioritizes the latest complete tool group during post_tool_call phase', async () => {
     const provider = new AgentWorkingMemoryProvider({
       MAX_RECENT_TOOL_RUNS_TO_KEEP: 0,
@@ -429,6 +442,8 @@ describe('AgentWorkingMemoryProvider tool limits', () => {
       .map(state => state.message.id);
 
     expect(kept).toEqual(['assistant_text']);
+    expect(result.stats).toEqual({ processedCount: 1, skippedCount: 3, addedCount: 0 });
+    expect(result.tokensUsed).toBe(1);
     expect(result.strategiesApplied).toEqual(['text_conversation']);
   });
 

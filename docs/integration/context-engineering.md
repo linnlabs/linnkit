@@ -259,6 +259,8 @@ contextPolicy: {
 | **P2** | 纯文本对话（final_answer + user 消息） |
 | **P3** | 更早的工具交互（包括 `retentionMode: 'compress'` 生成的压缩摘要） |
 
+在工具调用后的阶段，最近的完整工具组可优先保留。工作记忆统计中的 `processedCount` 包含这次优先保留的消息，`skippedCount` 只统计所有策略完成后仍标为 `skip` 的消息。
+
 压缩摘要虽然物理上是 `assistant.final_answer`，但不会按 P2 普通助手文本处理；它会在 P3 中和 raw 工具组共用历史工具交互预算。
 
 **可配置字段**（写在 `AgentSpec.contextPolicy`）：

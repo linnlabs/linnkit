@@ -16,6 +16,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [0.51.4] - 2026-12-20
+
+### Fixed
+
+- Count messages still skipped after all working memory strategies finish. Prioritizing the latest tool group after a tool call could previously produce a negative skipped count. Message selection and token budgets are unchanged.
+
+---
+
 ## [0.51.3] - 2026-12-20
 
 ### Changed

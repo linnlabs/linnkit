@@ -127,9 +127,6 @@ export class AgentWorkingMemoryProvider extends BaseContextProvider {
       strategiesApplied.push(...pri.strategiesApplied);
     }
 
-    // P2 处理时仍要检查工具策略是否已占用该消息。只记录此时的候选数，不保留第二份状态数组。
-    let skippedCount = 0;
-    for (const state of states) if (state.action === 'skip') skippedCount++;
     const toolGroups = buildToolInteractionGroupsFromStates(states, {
       maxPairingDistance: config.TOOL_PAIRING_SEARCH_RANGE,
     });
@@ -216,6 +213,9 @@ export class AgentWorkingMemoryProvider extends BaseContextProvider {
       strategiesApplied.push(...p3Result.strategiesApplied);
     }
 
+    // post_tool_call 会先保留最近工具组。直接统计最终状态，避免再次扣除已保留的消息。
+    let skippedCount = 0;
+    for (const state of states) if (state.action === 'skip') skippedCount++;
     const finalTokensUsed = workingMemoryTokens - coreTokens;
 
     this.debug('📊 Agent工作记忆填充层处理完成', {
@@ -231,7 +231,7 @@ export class AgentWorkingMemoryProvider extends BaseContextProvider {
       strategiesApplied,
       {
         processedCount,
-        skippedCount: skippedCount - processedCount,
+        skippedCount,
         addedCount: 0
       }
     );
