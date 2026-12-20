@@ -56,11 +56,8 @@ export class AgentCoreContextProvider extends BaseContextProvider {
     let processedCount = 0;
     const strategiesApplied: string[] = [];
     
-    // 获取所有原始消息，用于判断最新用户输入
-    const allMessages = states.map(s => s.message);
-    const latestHistorySummaryIndex = findLatestHistorySummaryIndex(allMessages);
-    const latestUserInputIndex = findLatestUserInputIndex(allMessages);
-    
+    const { latestHistorySummaryIndex, latestUserInputIndex } = findCoreBoundaries(states);
+
     for (let i = 0; i < states.length; i++) {
       const state = states[i];
       const msg = state.message;
@@ -118,7 +115,7 @@ export class AgentCoreContextProvider extends BaseContextProvider {
           tokens: state.tokens,
           totalCoreTokens: coreTokens
         }, context);
-      } else {
+      } else if (context.debugMode) {
         this.debug(`⏭️ 跳过非核心消息`, { 
           index: i, 
           id: msg.id, 
@@ -208,23 +205,19 @@ export class AgentCoreContextProvider extends BaseContextProvider {
   }
 }
 
-function findLatestHistorySummaryIndex(messages: readonly AiMessage[]): number {
-  let latestIndex = -1;
+function findCoreBoundaries(states: readonly MessageProcessingState[]) {
+  let latestHistorySummaryIndex = -1;
+  let latestUserInputIndex = -1;
   let latestSequence = -1;
-  messages.forEach((message, index) => {
-    if (message.type !== 'history_summary') return;
+  for (let index = 0; index < states.length; index++) {
+    const { message } = states[index];
+    if (message.type === 'user_input') latestUserInputIndex = index;
+    if (message.type !== 'history_summary') continue;
     const sequence = message.metadata?.summarySeq ?? -1;
-    if (latestIndex === -1 || sequence > latestSequence) {
-      latestIndex = index;
+    if (latestHistorySummaryIndex === -1 || sequence > latestSequence) {
+      latestHistorySummaryIndex = index;
       latestSequence = sequence;
     }
-  });
-  return latestIndex;
-}
-
-function findLatestUserInputIndex(messages: readonly AiMessage[]): number {
-  for (let index = messages.length - 1; index >= 0; index -= 1) {
-    if (messages[index]?.type === 'user_input') return index;
   }
-  return -1;
+  return { latestHistorySummaryIndex, latestUserInputIndex };
 }

@@ -16,6 +16,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [0.51.3] - 2026-12-20
+
+### Changed
+
+- Reduce intermediate allocations when replaying long histories. Preserve message order, calibration details, and the position of tool groups after a provider reorders messages.
+- Share implementation modules across ESM entry points. Keep the entire dist directory when deploying. CommonJS entry points remain self-contained, and browser safety checks now follow local imports through the package.
+
+---
+
 ## [0.51.2] - 2026-12-20
 
 ### Changed

@@ -81,7 +81,10 @@ export async function runContextPipeline<
       sliceStart = performance.now();
     }
     const message = messages[index];
-    states[index] = { message, originalIndex: index, action: 'skip', ...estimateTokens(message) };
+    const { tokens, tokenCalibration } = estimateTokens(message);
+    const state: MessageProcessingState = { message, originalIndex: index, action: 'skip', tokens };
+    if (tokenCalibration) state.tokenCalibration = tokenCalibration;
+    states[index] = state;
   }
 
   const providers = providerRegistry.getAllProviders();
@@ -190,11 +193,13 @@ export function generateFinalMessages(states: MessageProcessingState[]): AiMessa
     kept.push(state);
   }
   if (!ordered) kept.sort(compareFinalStates);
-  return kept.map(state => ({
-    ...state.message,
-    content: state.overrideContent ?? state.message.content,
-    ...(state.overrideMetadata ? { metadata: state.overrideMetadata } : {}),
-  }));
+  // 即使没有改写，调用方也必须拿到独立的顶层消息，不能反向修改历史。
+  return kept.map(state => {
+    const message = { ...state.message };
+    message.content = state.overrideContent ?? state.message.content;
+    if (state.overrideMetadata) message.metadata = state.overrideMetadata;
+    return message;
+  });
 }
 
 function finalMessageRank(message: AiMessage): number {

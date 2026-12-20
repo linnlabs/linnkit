@@ -11,16 +11,16 @@ import type { DebugFn, WorkingMemoryRetentionResult } from './types';
  * - 压缩工具历史摘要也不按普通 assistant 文本处理，避免绕过工具历史总量限制。
  */
 export function processTextConversations(params: {
-  skippedStates: MessageProcessingState[];
+  allStates: MessageProcessingState[];
   processedIds: Set<string>;
   currentTokens: number;
   budgetLimit: number;
   config: AgentContextBuilderConfig;
   matcher: ToolPairMatcher;
-  debug: DebugFn;
+  debug?: DebugFn;
 }): WorkingMemoryRetentionResult {
   const {
-    skippedStates,
+    allStates,
     processedIds,
     currentTokens,
     budgetLimit,
@@ -32,11 +32,11 @@ export function processTextConversations(params: {
   let processedCount = 0;
   const strategiesApplied: string[] = [];
 
-  for (let i = skippedStates.length - 1; i >= 0; i -= 1) {
-    const state = skippedStates[i];
+  for (let i = allStates.length - 1; i >= 0; i -= 1) {
+    const state = allStates[i];
 
     if (currentTokens + tokensUsed >= budgetLimit) {
-      debug('💰 达到预算限制，停止纯文本对话填充', {
+      debug?.('💰 达到预算限制，停止纯文本对话填充', {
         currentTokens: currentTokens + tokensUsed,
         budgetLimit,
       });
@@ -60,7 +60,7 @@ export function processTextConversations(params: {
         processedCount++;
         processedIds.add(state.message.id);
         strategiesApplied.push('history_summary');
-        debug('✅ P2保留历史摘要', {
+        debug?.('✅ P2保留历史摘要', {
           id: state.message.id,
           tokens: state.tokens,
           totalTokens: currentTokens + tokensUsed,
@@ -79,7 +79,7 @@ export function processTextConversations(params: {
         tokensUsed += state.tokens;
         processedCount++;
         strategiesApplied.push('text_conversation');
-        debug('✅ P2保留用户文本消息', {
+        debug?.('✅ P2保留用户文本消息', {
           id: state.message.id,
           tokens: state.tokens,
           totalTokens: currentTokens + tokensUsed,
@@ -103,7 +103,7 @@ export function processTextConversations(params: {
         tokensUsed += state.tokens;
         processedCount++;
         strategiesApplied.push('text_conversation');
-        debug('✅ P2保留助手文本消息', {
+        debug?.('✅ P2保留助手文本消息', {
           id: state.message.id,
           tokens: state.tokens,
           totalTokens: currentTokens + tokensUsed,

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import type { AiMessage } from '../../../contracts';
-import { buildToolInteractionGroupsFromMessages } from '../toolInteractionGroup';
+import { buildToolInteractionGroupsFromMessages, buildToolInteractionGroupsFromStates, findLastUserInputOriginalIndex } from '../toolInteractionGroup';
 import { ToolCallIdSchema } from '../../../contracts';
 
 function userInput(id: string, timestamp: number): AiMessage {
@@ -52,6 +52,20 @@ function toolGroup(id: string, timestamp: number): AiMessage[] {
 }
 
 describe('ToolInteractionGroup runOrdinal', () => {
+  it('keeps tool pairs and the latest user on the same timeline after a provider reorders messages', () => {
+    const messages = [userInput('old', 1), ...toolGroup('read', 2), userInput('current', 4)];
+    const states = messages.map((message, index) => ({
+      message,
+      originalIndex: [8, 3, 3, 5][index],
+      action: 'skip' as const,
+      tokens: 1,
+    }));
+    expect(buildToolInteractionGroupsFromStates(states)).toMatchObject([
+      { startIndex: 9, endIndex: 10, isComplete: true },
+    ]);
+    expect(findLastUserInputOriginalIndex(states)).toBe(11);
+  });
+
   it('assigns runOrdinal 0 to tool groups before any user_input', () => {
     const groups = buildToolInteractionGroupsFromMessages([...toolGroup('before_user', 1)]);
 

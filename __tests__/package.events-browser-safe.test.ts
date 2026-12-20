@@ -13,19 +13,17 @@
  * 这类问题由公开包 smoke 测试长期守护。
  */
 
-import { readFile } from 'node:fs/promises';
-import { resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
-
-const PACKAGE_ROOT = resolve(fileURLToPath(new URL('.', import.meta.url)), '..');
+import { readDistributionGraph } from './readDistributionGraph';
 
 const FORBIDDEN_PATTERNS: ReadonlyArray<{ name: string; pattern: RegExp }> = [
   { name: 'tiktoken (wasm 运行时)', pattern: /["']tiktoken["']/ },
   { name: 'tiktoken_bg.wasm 资源路径', pattern: /tiktoken_bg\.wasm/ },
-  { name: 'node:async_hooks', pattern: /["']node:async_hooks["']/ },
-  { name: 'node:child_process', pattern: /["']node:child_process["']/ },
-  { name: 'node:worker_threads', pattern: /["']node:worker_threads["']/ },
+  { name: 'node:async_hooks', pattern: /["'](?:node:)?async_hooks["']/ },
+  { name: 'node:child_process', pattern: /["'](?:node:)?child_process["']/ },
+  { name: 'node:worker_threads', pattern: /["'](?:node:)?worker_threads["']/ },
+  { name: 'node:fs', pattern: /["'](?:node:)?fs(?:\/promises)?["']/ },
+  { name: 'node:crypto', pattern: /["'](?:node:)?crypto["']/ },
   { name: 'better-sqlite3', pattern: /["']better-sqlite3["']/ },
 ];
 
@@ -39,7 +37,7 @@ describe('package.events-browser-safe — browser-safe 公开入口结构守卫'
     it.each(FORBIDDEN_PATTERNS)(
       '不能含违禁 import：$name',
       async ({ pattern }) => {
-        const content = await readFile(resolve(PACKAGE_ROOT, relPath), 'utf8');
+        const content = await readDistributionGraph(relPath);
         expect(content).not.toMatch(pattern);
       }
     );

@@ -209,6 +209,14 @@ describe('runContextPipeline provider error policy', () => {
 });
 
 describe('generateFinalMessages message materialization', () => {
+  it('未改写的相同历史位置也分别拥有最终消息，修改一项不会污染下一轮', () => {
+    const state: MessageProcessingState = { message, originalIndex: 0, action: 'keep_working_memory', tokens: 3 };
+    const result = generateFinalMessages([state, { ...state, originalIndex: 1 }]);
+    result[0].content = 'changed';
+    expect(result[1].content).toBe('hello');
+    expect(generateFinalMessages([state])[0].content).toBe('hello');
+  });
+
   it('保持消息本体，只覆盖 provider 明确修改的 content 与 metadata', () => {
     const attachments: RuntimeResourceRef[] = [
       {

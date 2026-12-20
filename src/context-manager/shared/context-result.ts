@@ -1,3 +1,4 @@
+import { findCurrentRunStartIndex } from './toolInteractionGroup';
 import type {
   AiMessage,
   ContextCompactionCandidate,
@@ -155,9 +156,7 @@ function calculateTokenDistribution(
     working_memory: 0,
     history_summary: 0,
   };
-  const lastUserIndex = finalMessages
-    .map(message => message.type)
-    .lastIndexOf('user_input');
+  const lastUserIndex = findCurrentRunStartIndex(finalMessages);
 
   finalMessages.forEach((message, index) => {
     const token = estimateTokens(message);

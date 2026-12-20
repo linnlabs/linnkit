@@ -14,11 +14,11 @@ import { packageEntries } from './build/packageEntries';
  *   ./testkit               → dist/testkit.{js,cjs,d.ts}            (test-only；AGENT-GUARD-10)
  *   ./quickstart            → dist/quickstart.{js,cjs,d.ts}         (demo host DX helper)
  *
- * 不变量（验证入口见 CONTRIBUTING.md）：
+ * 不变量（验证入口见 __tests__/package.*.test.ts）：
  *   - 所有公开入口都同时 emit cjs + esm + .d.ts；缺一个就是 break
  *   - ./runtime-kernel/events 的产物必须 browser-safe，禁止引入 node:async_hooks / crypto / fs
  *     （由 src 侧约束保证；tsup 不会主动注入这些依赖）
- *   - splitting: false —— 多入口禁用 chunk 共享，确保 require/cjs 形态干净；接入方装包后能稳定 deep import 单个子入口
+ *   - 使用 tsup 分格式默认值。ESM 共享模块，避免同一进程从多个入口重复初始化 schema。CJS 保持独立文件。
  *   - external 真相（0.1.3 教训）：tsup 默认**只**把 package.json#dependencies / peerDependencies 已声明的包视为 external；
  *     未声明的 import 会被 inline bundle 进 dist。非 node-builtin 的 src import 必须**同时**满足两个条件：
  *       (a) 出现在本包 package.json#dependencies 或 #peerDependencies（让 npm 装包时一并装上）
@@ -36,7 +36,6 @@ export default defineConfig({
   dts: false,
   sourcemap: true,
   clean: true,
-  splitting: false,
   treeshake: true,
   shims: false,
   // 显式 external 列表（必须同时在 package.json#dependencies/peerDependencies 出现，详见上方注释）：

@@ -111,25 +111,23 @@ export function calibrateTokenEstimate(input: CalibrateTokenEstimateInput): Cali
   const shouldApply = state.enabled && state.coefficient !== undefined;
   const calibratedEstimateTokens = calibratedTokenCount(localEstimateTokens, state);
 
-  return {
-    tokens: calibratedEstimateTokens,
-    trace: {
-      enabled: state.enabled,
-      applied: shouldApply,
-      ...(state.route ? { route: state.route } : {}),
-      sampleCount: state.sampleCount,
-      ...(state.coefficient !== undefined ? { coefficient: state.coefficient } : {}),
-      minSamples: state.minSamples,
-      minCoefficient: state.minCoefficient,
-      maxCoefficient: state.maxCoefficient,
-      localEstimateTokens,
-      calibratedEstimateTokens,
-      deltaTokens: calibratedEstimateTokens - localEstimateTokens,
-      ...(state.sampleLedgerEntryIds && state.sampleLedgerEntryIds.length > 0
-        ? { sampleLedgerEntryIds: state.sampleLedgerEntryIds }
-        : {}),
-    },
+  // 每条消息各有自己的追踪值，不能把同一份对象暴露给多个可改写状态的 Provider。
+  // 直接构造共同字段，避免对每条消息展开多个临时对象。缺少的可选字段仍然省略。
+  const trace: TokenUsageCalibrationTrace = {
+    enabled: state.enabled,
+    applied: shouldApply,
+    sampleCount: state.sampleCount,
+    minSamples: state.minSamples,
+    minCoefficient: state.minCoefficient,
+    maxCoefficient: state.maxCoefficient,
+    localEstimateTokens,
+    calibratedEstimateTokens,
+    deltaTokens: calibratedEstimateTokens - localEstimateTokens,
   };
+  if (state.route) trace.route = state.route;
+  if (state.coefficient !== undefined) trace.coefficient = state.coefficient;
+  if (state.sampleLedgerEntryIds?.length) trace.sampleLedgerEntryIds = state.sampleLedgerEntryIds;
+  return { tokens: calibratedEstimateTokens, trace };
 }
 
 function clampCoefficient(value: number, min: number, max: number): number {

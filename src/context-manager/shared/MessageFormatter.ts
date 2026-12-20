@@ -92,12 +92,10 @@ class MessageFormatter {
       if (role === 'assistant' && type === 'final_answer') {
         const providerContinuations = metadata?.provider_continuations;
         const assistantReplayParts = metadata?.assistant_replay_parts;
-        return {
-          role: 'assistant',
-          content,
-          ...(providerContinuations?.length ? { provider_continuations: providerContinuations } : {}),
-          ...(assistantReplayParts?.length ? { assistant_replay_parts: assistantReplayParts } : {}),
-        };
+        const answer: NativeToolCallingMessage = { role: 'assistant', content };
+        if (providerContinuations?.length) answer.provider_continuations = providerContinuations;
+        if (assistantReplayParts?.length) answer.assistant_replay_parts = assistantReplayParts;
+        return answer;
       }
 
       if (role === 'tool' && type === 'tool_output' && metadata?.tool_call_id) {
@@ -122,11 +120,9 @@ class MessageFormatter {
       case 'final_answer':
         return { role, content };
       case 'user_input':
-        return {
-          role: 'user',
-          content,
-          ...(message.attachments ? { attachments: message.attachments } : {}),
-        };
+        return message.attachments
+          ? { role: 'user', content, attachments: message.attachments }
+          : { role: 'user', content };
       case 'user_steer':
         return { role: 'user', content };
       case 'context_injection': {

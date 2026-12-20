@@ -84,7 +84,7 @@ export function buildContextTokenComponents(
     const messageTokens = Math.max(0, state.tokens - imageTokens);
     const componentId = `${state.originalIndex}:${state.message.id}`;
     const kept = isKept(state.action);
-    components.push({
+    const component: ContextTokenComponent = {
       componentId,
       kind: classifyMessage(state.message),
       tokens: messageTokens,
@@ -95,8 +95,11 @@ export function buildContextTokenComponents(
       role: state.message.role,
       action: state.action,
       kept,
-      ...(state.message.metadata?.observationTruncation && buildTruncationFields(state, messageTokens)),
-    });
+    };
+    if (state.message.metadata?.observationTruncation) {
+      Object.assign(component, buildTruncationFields(state, messageTokens));
+    }
+    components.push(component);
     if (!imageInputs) continue;
     for (const attachment of imageInputs) {
       components.push({

@@ -20,6 +20,8 @@
 
 > 第 6 / 7 条来自早期打包事故：`@linnlabs/linnkit/testkit` 一旦从根入口被静态导入，esbuild/tsup 会把整棵 testkit 子树带进 backend production bundle，导致生产启动时加载测试运行时。公开版本用独立子入口和 package smoke 测试守住这条边界。
 
+ESM 子入口共用包内模块。同一份安装通过多个 ESM 入口使用相同的合同与运行时实现。发布与部署保留整个 dist 目录，分块文件名是构建细节。CommonJS 子入口仍可独立加载。浏览器依赖检查覆盖每个入口及其本地引用。
+
 ## 2. 当前不建议你做的事
 
 不要这样接：

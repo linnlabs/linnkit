@@ -311,16 +311,15 @@ export function buildToolInteractionGroupsFromStates(
   options: ToolInteractionGroupBuildOptions = {},
 ): ToolInteractionGroup<MessageProcessingState>[] {
   if (!states.some(state => isToolCallMessage(state.message))) return [];
-  const normalizedPositions = getNormalizedStatePositions(states);
-  const entries = states.map((state, orderIndex) => ({
-    value: state,
-    originalIndex: normalizedPositions[orderIndex],
-    message: state.message,
-  }));
+  let lastPosition = -1;
+  const entries = states.map((state, orderIndex) => {
+    lastPosition = nextStatePosition(state, orderIndex, lastPosition);
+    return { value: state, originalIndex: lastPosition, message: state.message };
+  });
   return buildToolInteractionGroups(entries, options);
 }
 
-export function findCurrentRunStartIndex(messages: AiMessage[]): number {
+export function findCurrentRunStartIndex(messages: readonly AiMessage[]): number {
   for (let index = messages.length - 1; index >= 0; index -= 1) {
     const message = messages[index];
     if (message.role === 'user' && message.type === 'user_input') {
@@ -331,33 +330,19 @@ export function findCurrentRunStartIndex(messages: AiMessage[]): number {
 }
 
 export function findLastUserInputOriginalIndex(states: MessageProcessingState[]): number | null {
-  const normalizedPositions = getNormalizedStatePositions(states);
+  let lastPosition = -1;
   let result: number | null = null;
-  for (let orderIndex = 0; orderIndex < states.length; orderIndex += 1) {
-    const state = states[orderIndex];
-    if (state.message.role !== 'user' || state.message.type !== 'user_input') {
-      continue;
-    }
-    const currentIndex = normalizedPositions[orderIndex];
-    result = result === null ? currentIndex : Math.max(result, currentIndex);
+  for (let index = 0; index < states.length; index++) {
+    const state = states[index];
+    lastPosition = nextStatePosition(state, index, lastPosition);
+    if (state.message.role === 'user' && state.message.type === 'user_input') result = lastPosition;
   }
   return result;
 }
 
-function getNormalizedStatePositions(states: MessageProcessingState[]): number[] {
-  const positions: number[] = [];
-  let lastPosition = -1;
-  for (let orderIndex = 0; orderIndex < states.length; orderIndex += 1) {
-    const state = states[orderIndex];
-    const rawPosition = typeof state.originalIndex === 'number' ? state.originalIndex : orderIndex;
-    if (rawPosition > lastPosition) {
-      positions.push(rawPosition);
-      lastPosition = rawPosition;
-      continue;
-    }
-    const nextPosition = lastPosition + 1;
-    positions.push(nextPosition);
-    lastPosition = nextPosition;
-  }
-  return positions;
+// Provider 可以插入或重排消息。工具组和最新用户边界使用同一条严格递增的坐标轴，
+// 只需记住前一项，无需为每次定位分配完整的位置表。
+function nextStatePosition(state: MessageProcessingState, index: number, previous: number): number {
+  const raw = typeof state.originalIndex === 'number' ? state.originalIndex : index;
+  return raw > previous ? raw : previous + 1;
 }

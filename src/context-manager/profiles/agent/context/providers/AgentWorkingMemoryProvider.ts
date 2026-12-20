@@ -97,7 +97,10 @@ export class AgentWorkingMemoryProvider extends BaseContextProvider {
     }, context);
 
     // 计算当前已使用的Token (核心上下文)
-    const coreTokens = this.calculateUsedTokens(states);
+    let coreTokens = 0;
+    for (const state of states) {
+      if (state.action.startsWith('keep_')) coreTokens += state.tokens;
+    }
     let workingMemoryTokens = coreTokens;
     let processedCount = 0;
     const strategiesApplied: string[] = [];
@@ -124,8 +127,9 @@ export class AgentWorkingMemoryProvider extends BaseContextProvider {
       strategiesApplied.push(...pri.strategiesApplied);
     }
 
-    // 获取所有跳过的消息状态，用于填充
-    const skippedStates = states.filter(s => s.action === 'skip');
+    // P2 处理时仍要检查工具策略是否已占用该消息。只记录此时的候选数，不保留第二份状态数组。
+    let skippedCount = 0;
+    for (const state of states) if (state.action === 'skip') skippedCount++;
     const toolGroups = buildToolInteractionGroupsFromStates(states, {
       maxPairingDistance: config.TOOL_PAIRING_SEARCH_RANGE,
     });
@@ -171,13 +175,13 @@ export class AgentWorkingMemoryProvider extends BaseContextProvider {
         remainingBudget: workingMemoryBudget - workingMemoryTokens
       });
       const p2Result = processTextConversations({
-        skippedStates,
+        allStates: states,
         processedIds,
         currentTokens: workingMemoryTokens,
         budgetLimit: workingMemoryBudget,
         config,
         matcher: this.matcher,
-        debug: this.createDebugFn(context),
+        debug: context.debugMode ? this.createDebugFn(context) : undefined,
       });
 
       workingMemoryTokens += p2Result.tokensUsed;
@@ -227,19 +231,9 @@ export class AgentWorkingMemoryProvider extends BaseContextProvider {
       strategiesApplied,
       {
         processedCount,
-        skippedCount: skippedStates.length - processedCount,
+        skippedCount: skippedCount - processedCount,
         addedCount: 0
       }
     );
   }
-
-  /**
-   * 计算当前已使用的Token数
-   */
-  private calculateUsedTokens(states: MessageProcessingState[]): number {
-    return states
-      .filter(s => s.action.startsWith('keep_'))
-      .reduce((total, state) => total + state.tokens, 0);
-  }
-
 }

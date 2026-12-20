@@ -20,7 +20,7 @@
  */
 
 import { spawn } from 'node:child_process';
-import { readFile } from 'node:fs/promises';
+import { readDistributionGraph } from './readDistributionGraph';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
@@ -221,9 +221,9 @@ describe('package.runtime-import — dist 子入口隔离 import 烟雾测试', 
     ] as const;
 
     it.each(BUNDLE_FILES)(
-      'dist/%s 不能含 "tiktoken_bg.wasm" 字符串（如果含，说明 tsup 又把 tiktoken inline 了）',
+      '%s 不能含 "tiktoken_bg.wasm" 字符串（如果含，说明 tsup 又把 tiktoken inline 了）',
       async (rel) => {
-        const content = await readFile(resolve(PACKAGE_ROOT, rel), 'utf8');
+        const content = await readDistributionGraph(rel);
         expect(content).not.toContain('tiktoken_bg.wasm');
       }
     );
@@ -238,9 +238,9 @@ describe('package.runtime-import — dist 子入口隔离 import 烟雾测试', 
     ] as const;
 
     it.each(TIKTOKEN_USERS)(
-      'dist/%s 必须以 external 形式 require/import "tiktoken"（不能 inline）',
+      '%s 必须以 external 形式 require/import "tiktoken"（不能 inline）',
       async (rel) => {
-        const content = await readFile(resolve(PACKAGE_ROOT, rel), 'utf8');
+        const content = await readDistributionGraph(rel);
         const isCjs = rel.endsWith('.cjs');
         if (isCjs) {
           expect(content).toMatch(/require\(["']tiktoken["']\)/);
@@ -262,9 +262,9 @@ describe('package.runtime-import — dist 子入口隔离 import 烟雾测试', 
     ] as const;
 
     it.each(ZOD_USERS)(
-      'dist/%s 必须以 external 形式 require/import "zod"（不能 inline，否则 schema 实例隔离会炸）',
+      '%s 必须以 external 形式 require/import "zod"（不能 inline，否则 schema 实例隔离会炸）',
       async (rel) => {
-        const content = await readFile(resolve(PACKAGE_ROOT, rel), 'utf8');
+        const content = await readDistributionGraph(rel);
         const isCjs = rel.endsWith('.cjs');
         if (isCjs) {
           expect(content).toMatch(/require\(["']zod["']\)/);
