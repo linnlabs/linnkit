@@ -98,12 +98,13 @@ export class AgentWorkingMemoryProvider extends BaseContextProvider {
 
     // 计算当前已使用的Token (核心上下文)
     let coreTokens = 0;
-    for (const state of states) {
+    for (let i = 0; i < states.length; i++) {
+      const state = states[i];
       if (state.action.startsWith('keep_')) coreTokens += state.tokens;
     }
     let workingMemoryTokens = coreTokens;
     let processedCount = 0;
-    const strategiesApplied: string[] = [];
+    let strategiesApplied: string[] = [];
 
     // 中文备注：工作记忆比例以本次“输入总预算”为基准。availableBudget 已经被 pipeline
     // 扣过核心层 token；如果再用它乘比例，会把核心消息重复扣一次，导致上下文过早收缩。
@@ -124,7 +125,7 @@ export class AgentWorkingMemoryProvider extends BaseContextProvider {
       });
       workingMemoryTokens += pri.tokensUsed;
       processedCount += pri.processedCount;
-      strategiesApplied.push(...pri.strategiesApplied);
+      strategiesApplied = strategiesApplied.concat(pri.strategiesApplied);
     }
 
     const toolGroups = buildToolInteractionGroupsFromStates(states, {
@@ -163,7 +164,7 @@ export class AgentWorkingMemoryProvider extends BaseContextProvider {
 
     workingMemoryTokens += p1Result.tokensUsed;
     processedCount += p1Result.processedCount;
-    strategiesApplied.push(...p1Result.strategiesApplied);
+    strategiesApplied = strategiesApplied.concat(p1Result.strategiesApplied);
     historicalToolGroupsKept += p1Result.historicalToolGroupsKept;
 
     // P2 优先级：纯文本对话（user 和 assistant 纯文本消息）
@@ -183,7 +184,8 @@ export class AgentWorkingMemoryProvider extends BaseContextProvider {
 
       workingMemoryTokens += p2Result.tokensUsed;
       processedCount += p2Result.processedCount;
-      strategiesApplied.push(...p2Result.strategiesApplied);
+      // P2 会为每条保留消息记录策略，避免将整段历史作为函数实参。
+      strategiesApplied = strategiesApplied.concat(p2Result.strategiesApplied);
     }
 
     // P3 优先级：历史工具交互（compressed 摘要 + 保护窗口内未处理的 raw 组）
@@ -210,12 +212,12 @@ export class AgentWorkingMemoryProvider extends BaseContextProvider {
 
       workingMemoryTokens += p3Result.tokensUsed;
       processedCount += p3Result.processedCount;
-      strategiesApplied.push(...p3Result.strategiesApplied);
+      if (p3Result.strategiesApplied.length) strategiesApplied = strategiesApplied.concat(p3Result.strategiesApplied);
     }
 
     // post_tool_call 会先保留最近工具组。直接统计最终状态，避免再次扣除已保留的消息。
     let skippedCount = 0;
-    for (const state of states) if (state.action === 'skip') skippedCount++;
+    for (let i = 0; i < states.length; i++) if (states[i].action === 'skip') skippedCount++;
     const finalTokensUsed = workingMemoryTokens - coreTokens;
 
     this.debug('📊 Agent工作记忆填充层处理完成', {

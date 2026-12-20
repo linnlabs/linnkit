@@ -38,10 +38,11 @@ export function estimatePromptUsageComponentWeights(input: {
 }): PromptUsageComponentWeights {
   let systemPromptTokens = 0;
   let conversationTokens = 0;
-  for (const message of input.messages) {
+  for (let i = 0; i < input.messages.length; i++) {
+    const message = input.messages[i];
     const tokens = readTokenEstimate(
       input.tokenizer.estimateMessage(message, input.modelId),
-      `${message.role} message`,
+      message.role, ' message',
     );
     if (message.role === 'system') systemPromptTokens += tokens;
     else conversationTokens += tokens;
@@ -106,9 +107,9 @@ export function normalizePromptUsageComponents(
   };
 }
 
-function readTokenEstimate(value: number, label: string): number {
+function readTokenEstimate(value: number, label: string, suffix = ''): number {
   if (!Number.isSafeInteger(value) || value < 0) {
-    throw new Error(`${label} token 估算必须是非负安全整数。`);
+    throw new Error(`${label}${suffix} token 估算必须是非负安全整数。`);
   }
   return value;
 }

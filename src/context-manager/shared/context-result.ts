@@ -26,7 +26,7 @@ export interface BuildContextResultOptions<TBuildStats> {
   strategiesApplied: string[];
   buildStats: TBuildStats;
   enableBuildStats: boolean;
-  estimateTokens: (message: AiMessage) => number;
+  messageTokens: readonly number[];
   coreTypes: readonly string[];
   recommendations: string[];
   tokenUsageMeasurement: {
@@ -55,7 +55,7 @@ export function buildContextResult<TBuildStats>(
     strategiesApplied,
     buildStats,
     enableBuildStats,
-    estimateTokens,
+    messageTokens,
     coreTypes,
     recommendations,
     tokenUsageMeasurement,
@@ -72,7 +72,7 @@ export function buildContextResult<TBuildStats>(
 
   const tokenDistribution = calculateTokenDistribution(
     finalMessages,
-    estimateTokens,
+    messageTokens,
     coreTypes,
   );
 
@@ -148,7 +148,7 @@ export function generateContextRecommendations(
 
 function calculateTokenDistribution(
   finalMessages: AiMessage[],
-  estimateTokens: (message: AiMessage) => number,
+  messageTokens: readonly number[],
   coreTypes: readonly string[],
 ): Record<string, number> {
   const tokenDistribution: Record<string, number> = {
@@ -159,7 +159,7 @@ function calculateTokenDistribution(
   const lastUserIndex = findCurrentRunStartIndex(finalMessages);
 
   finalMessages.forEach((message, index) => {
-    const token = estimateTokens(message);
+    const token = messageTokens[index];
     if (message.metadata?.messageType === 'summary') {
       tokenDistribution.history_summary += token;
     } else if (

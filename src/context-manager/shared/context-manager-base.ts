@@ -13,6 +13,7 @@ import type {
   PromptUsageMeasurementPolicy,
   TokenRoute,
   TokenUsageCalibrationSample,
+  TokenUsageCalibrationTrace,
 } from '../../contracts';
 import type {
   LlmImageInputEstimatorPort,
@@ -24,7 +25,7 @@ import type { RemoteTokenCountTrace } from './providers/base';
 import {
   buildTokenUsageCalibrationState,
   calibratedTokenCount,
-  calibrateTokenEstimate,
+  createTokenCalibrationTrace,
 } from './token-calibration';
 import {
   estimateMessageImageInputs,
@@ -147,16 +148,13 @@ export abstract class ContextManagerBase<
 
   protected estimateTokensWithCalibrationTrace(message: AiMessage): {
     tokens: number;
-    calibrationTrace: ReturnType<typeof calibrateTokenEstimate>['trace'];
+    calibrationTrace: TokenUsageCalibrationTrace;
   } {
     const localEstimateTokens = this.tokenizer.estimateMessage(message, this.tokenizerModelId);
-    const calibrated = calibrateTokenEstimate({
-      localEstimateTokens,
-      state: this.tokenCalibrationState,
-    });
+    const calibrationTrace = createTokenCalibrationTrace(localEstimateTokens, this.tokenCalibrationState);
     return {
-      tokens: calibrated.tokens + this.estimateImageTokens(message),
-      calibrationTrace: calibrated.trace,
+      tokens: calibrationTrace.calibratedEstimateTokens + this.estimateImageTokens(message),
+      calibrationTrace,
     };
   }
 
@@ -168,11 +166,8 @@ export abstract class ContextManagerBase<
     });
   }
 
-  protected getTokenCalibrationTrace(): ReturnType<typeof calibrateTokenEstimate>['trace'] {
-    return calibrateTokenEstimate({
-      localEstimateTokens: 0,
-      state: this.tokenCalibrationState,
-    }).trace;
+  protected getTokenCalibrationTrace(): TokenUsageCalibrationTrace {
+    return createTokenCalibrationTrace(0, this.tokenCalibrationState);
   }
 
   protected getTokenRoute(): TokenRoute | undefined {

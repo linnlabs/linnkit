@@ -115,6 +115,26 @@ describe('selectContextCompactionCandidate', () => {
     expect(candidate?.plan.replacedTokenEstimate).toBe(oldest.reduce((sum, value) => sum + estimateTokens(value), 0));
   });
 
+  it('迟到的工具回执按最终位置计量，跨过的普通消息仍独立计入替换范围', () => {
+    const [call, output] = toolGroup('late', 1);
+    const note = message({ id: 'note', role: 'user', type: 'user_steer', timestamp: 2 });
+    const current = message({ id: 'current', role: 'user', type: 'user_input', timestamp: 4 });
+    const messages = [call, note, output, current];
+    const candidate = selectContextCompactionCandidate({
+      messages, totalBudget: 1000, inputBudgetTokens: 1000,
+      policy: resolveContextCompactionPolicy({ keepLatestToolGroups: 0 }),
+      mustKeepPolicy: DEFAULT_MUST_KEEP_POLICY,
+      estimateTokens: (item, position) => {
+        expect(item).toBe(messages[position]);
+        return [11, 23, 37, 59][position];
+      },
+    });
+    expect(candidate?.plan).toMatchObject({
+      replacedMessageIds: [call.id, output.id, note.id],
+      sourceTokenEstimate: 130, replacedTokenEstimate: 71, replacedToolGroupCount: 1,
+    });
+  });
+
   it('重复结果不能使损坏组成为完整压缩单元', () => {
     const valid = toolGroup('valid', 10);
     const invalid = toolGroup('duplicate', 20, 12);

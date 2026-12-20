@@ -22,16 +22,6 @@ interface BuildTokenUsageCalibrationInput {
   samples?: readonly TokenUsageCalibrationSample[];
 }
 
-interface CalibrateTokenEstimateInput {
-  localEstimateTokens: number;
-  state: TokenUsageCalibrationState;
-}
-
-export interface CalibratedTokenEstimate {
-  tokens: number;
-  trace: TokenUsageCalibrationTrace;
-}
-
 const DEFAULT_MIN_SAMPLES = 3;
 const DEFAULT_MIN_COEFFICIENT = 1;
 const DEFAULT_MAX_COEFFICIENT = 4;
@@ -106,14 +96,18 @@ export function calibratedTokenCount(localEstimateTokens: number, state: TokenUs
     : localEstimateTokens;
 }
 
-export function calibrateTokenEstimate(input: CalibrateTokenEstimateInput): CalibratedTokenEstimate {
-  const { localEstimateTokens, state } = input;
+type MessageCalibrationTrace = TokenUsageCalibrationTrace & { calibratedEstimateTokens: number };
+
+export function createTokenCalibrationTrace(
+  localEstimateTokens: number,
+  state: TokenUsageCalibrationState,
+): MessageCalibrationTrace {
   const shouldApply = state.enabled && state.coefficient !== undefined;
   const calibratedEstimateTokens = calibratedTokenCount(localEstimateTokens, state);
 
   // 每条消息各有自己的追踪值，不能把同一份对象暴露给多个可改写状态的 Provider。
   // 直接构造共同字段，避免对每条消息展开多个临时对象。缺少的可选字段仍然省略。
-  const trace: TokenUsageCalibrationTrace = {
+  const trace: MessageCalibrationTrace = {
     enabled: state.enabled,
     applied: shouldApply,
     sampleCount: state.sampleCount,
@@ -127,7 +121,7 @@ export function calibrateTokenEstimate(input: CalibrateTokenEstimateInput): Cali
   if (state.route) trace.route = state.route;
   if (state.coefficient !== undefined) trace.coefficient = state.coefficient;
   if (state.sampleLedgerEntryIds?.length) trace.sampleLedgerEntryIds = state.sampleLedgerEntryIds;
-  return { tokens: calibratedEstimateTokens, trace };
+  return trace;
 }
 
 function clampCoefficient(value: number, min: number, max: number): number {

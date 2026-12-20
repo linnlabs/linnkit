@@ -74,8 +74,11 @@ export function buildContextTokenComponents(
   states: ReadonlyArray<MessageProcessingState>,
   estimateImageInputs: (message: AiMessage) => readonly MessageImageInputEstimate[] = () => [],
 ): ContextTokenComponent[] {
-  const components: ContextTokenComponent[] = [];
-  for (const state of states) {
+  // 每条状态必有一个正文分项，只有带图消息会在此基础上追加分项。
+  const components = new Array<ContextTokenComponent>(states.length);
+  let next = 0;
+  for (let i = 0; i < states.length; i++) {
+    const state = states[i];
     const imageInputs = hasImageInputs(state.message) ? estimateImageInputs(state.message) : undefined;
     const imageTokens = imageInputs?.reduce(
       (total, attachment) => total + attachment.estimatedTokens,
@@ -99,10 +102,10 @@ export function buildContextTokenComponents(
     if (state.message.metadata?.observationTruncation) {
       Object.assign(component, buildTruncationFields(state, messageTokens));
     }
-    components.push(component);
+    components[next++] = component;
     if (!imageInputs) continue;
     for (const attachment of imageInputs) {
-      components.push({
+      components[next++] = {
         componentId: `${componentId}:image:${attachment.attachmentIndex}`,
         kind: 'image-attachment',
         tokens: attachment.estimatedTokens,
@@ -121,7 +124,7 @@ export function buildContextTokenComponents(
         height: attachment.height,
         profileId: attachment.profileId,
         estimatorVersion: attachment.estimatorVersion,
-      });
+      };
     }
   }
   return components;

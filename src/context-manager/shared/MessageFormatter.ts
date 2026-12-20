@@ -57,13 +57,16 @@ class MessageFormatter {
     options?: MessageFormatOptions & { nativeTools?: false },
   ): ChatMessage[];
   public format(messages: readonly AiMessage[], options: MessageFormatOptions = {}): (ChatMessage | NativeToolCallingMessage)[] {
-    const formatted: (ChatMessage | NativeToolCallingMessage)[] = [];
-    for (const message of messages) {
+    const formatted = new Array<ChatMessage | NativeToolCallingMessage>(messages.length);
+    let next = 0;
+    for (let i = 0; i < messages.length; i++) {
+      const message = messages[i];
       const item = this.formatSingleMessage(message, options);
       if (item === null) continue;
-      options.onFormattedMessage?.(message, formatted.length);
-      formatted.push(item);
+      options.onFormattedMessage?.(message, next);
+      formatted[next++] = item;
     }
+    formatted.length = next;
     return formatted;
   }
 

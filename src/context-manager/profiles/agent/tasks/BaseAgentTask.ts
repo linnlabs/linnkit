@@ -69,24 +69,22 @@ export abstract class BaseAgentTask implements IAgentTask {
     messages.push(...fenceMessages['after-system']);
 
     const currentUserIndex = findCurrentUserInputIndex(history, request.currentUserEventId);
-    const historyBeforeCurrentUser = currentUserIndex === -1 ? history : history.slice(0, currentUserIndex);
-    const currentUserMessage = currentUserIndex === -1
-      ? this.createCurrentUserMessage(request)
-      : history[currentUserIndex];
-    const historyAfterCurrentUser = currentUserIndex === -1 ? [] : history.slice(currentUserIndex + 1);
-
-    messages.push(...historyBeforeCurrentUser);
-    messages.push(...fenceMessages['before-current-user']);
-
-    if (currentUserMessage) {
-      messages.push(currentUserMessage);
+    // 历史长度没有调用参数上限。不能在裁剪前用 push(...history) 把每条消息展开成参数。
+    const before = fenceMessages['before-current-user'];
+    const after = fenceMessages['after-current-user'];
+    let assembled: AiMessage[];
+    if (currentUserIndex < 0) {
+      const current = this.createCurrentUserMessage(request);
+      assembled = messages.concat(history, before, current ? [current] : [], after);
+    } else {
+      assembled = messages.concat(history);
+      const position = messages.length + currentUserIndex;
+      // 先插较后的围栏，使历史中的当前用户位置始终有效。
+      if (after.length) assembled.splice(position + 1, 0, ...after);
+      if (before.length) assembled.splice(position, 0, ...before);
     }
-
-    messages.push(...fenceMessages['after-current-user']);
-    messages.push(...historyAfterCurrentUser);
-    this.insertAfterLastToolResult(messages, fenceMessages['after-last-tool-result']);
-
-    return messages;
+    this.insertAfterLastToolResult(assembled, fenceMessages['after-last-tool-result']);
+    return assembled;
   }
 
   private createCurrentUserMessage(request: AgentProfileRequest): AiMessage | null {

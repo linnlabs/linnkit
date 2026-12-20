@@ -7,6 +7,7 @@ import type {
   AiMessage,
   HistorySummaryEvent,
   ObservationTruncationMeta,
+  PersistentMetadata,
   RuntimeEvent,
   RuntimeResourceRef,
   ToolCallDecisionEvent as RuntimeToolCallDecisionEvent,
@@ -58,15 +59,9 @@ export function applyRuntimeEventToMemory(event: RuntimeEvent, memory: Conversat
       // 以完整 ordered replay parts 写入 Context，避免拆成两个 assistant turn。
       if (event.completion_reason === 'tool_call') break;
       if (event.content.trim()) {
-        const metadata = {
-          completion_reason: event.completion_reason,
-          ...(event.provider_continuations
-            ? { provider_continuations: event.provider_continuations }
-            : {}),
-          ...(event.assistant_replay_parts
-            ? { assistant_replay_parts: event.assistant_replay_parts }
-            : {}),
-        };
+        const metadata: PersistentMetadata = { completion_reason: event.completion_reason };
+        if (event.provider_continuations) metadata.provider_continuations = event.provider_continuations;
+        if (event.assistant_replay_parts) metadata.assistant_replay_parts = event.assistant_replay_parts;
         memory.addAssistantMessage(event.content, 'final_answer', metadata, event.id);
       }
       break;
@@ -114,8 +109,8 @@ class MessageProjection implements ConversationMemoryPort {
       type: 'user_input',
       content,
       timestamp: this.event.timestamp,
-      ...(attachments ? { attachments } : {}),
     };
+    if (attachments) this.message.attachments = attachments;
   }
 
   addAssistantMessage(
@@ -130,8 +125,8 @@ class MessageProjection implements ConversationMemoryPort {
       type,
       content: content ?? '',
       timestamp: this.event.timestamp,
-      ...(metadata ? { metadata } : {}),
     };
+    if (metadata) this.message.metadata = metadata;
   }
 
   addToolResponse(

@@ -16,6 +16,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [0.51.5] - 2026-12-20
+
+### Changed
+
+- Keep final token counts in message order and reuse those positions for budgeting, image admission and compaction. Reduce temporary arrays during history replay, fence assembly and ledger creation.
+
+### Fixed
+
+- Assemble very long histories and retain working memory strategies without exceeding the JavaScript function argument limit before trimming.
+
+---
+
 ## [0.51.4] - 2026-12-20
 
 ### Fixed

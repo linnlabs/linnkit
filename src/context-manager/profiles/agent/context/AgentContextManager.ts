@@ -232,8 +232,8 @@ export class AgentContextManager extends ContextManagerBase<
         tokenCalibration: this.getTokenCalibrationTrace(),
       });
 
-      // 以最终消息对象为键，避免同 ID 的原文与裁剪结果互相覆盖。两种口径都只活到本次构建结束。
-      const estimates = new Map<AiMessage, number>();
+      // 最终计量回调已按输出顺序执行。使用位置可区分同 ID 的改写结果，也无需为整段历史建对象索引。
+      const estimates: number[] = [];
       let localEstimateTokens = 0;
       const { finalMessages, finalTokens, strategiesApplied, states } =
         await this.runPipeline({
@@ -244,9 +244,9 @@ export class AgentContextManager extends ContextManagerBase<
           getPhaseByProviderName: getAgentBuildPhaseByProviderName,
           contextTrace,
           yieldDuringTokenization: traceOptions?.yieldDuringTokenization,
-          onFinalMessageTokens(message, local, calibrated) {
+          onFinalMessageTokens(_message, local, calibrated) {
             localEstimateTokens += local;
-            estimates.set(message, calibrated);
+            estimates.push(calibrated);
           },
         });
       const remoteCount = await this.countMessagesWithRemoteCounter({
@@ -260,13 +260,8 @@ export class AgentContextManager extends ContextManagerBase<
       );
       contextTrace?.recordTokenComponents(tokenComponents);
       const tokenEstimate = this.buildContextTokenEstimate(localEstimateTokens, finalTokens);
-      const estimateFinalTokens = (message: AiMessage): number => {
-        const tokens = estimates.get(message);
-        if (tokens === undefined) throw new Error('Token estimate requested outside the final context.');
-        return tokens;
-      };
       const imageInputAdmissionEvidence = finalMessages.some(hasImageInputs)
-        ? this.buildImageInputAdmissionEvidence(finalMessages, totalBudget, estimateFinalTokens)
+        ? this.buildImageInputAdmissionEvidence(finalMessages, totalBudget, estimates)
         : undefined;
       const contextCompactionPolicy = resolveContextCompactionPolicy(
         traceOptions?.effectiveContextPolicy?.compaction,
@@ -280,7 +275,7 @@ export class AgentContextManager extends ContextManagerBase<
         mustKeepPolicy:
           contextPolicyToMustKeepPolicy(traceOptions?.effectiveContextPolicy)
           ?? DEFAULT_MUST_KEEP_POLICY,
-        estimateTokens: estimateFinalTokens,
+        estimateTokens: (_message, index) => estimates[index],
       });
       
       const endTime = performance.now();
@@ -304,7 +299,7 @@ export class AgentContextManager extends ContextManagerBase<
         buildStats,
         this.buildTokenUsageMeasurement(remoteCount.trace),
         contextCompactionPolicy,
-        estimateFinalTokens,
+        estimates,
         contextTrace?.build(finalMessages, finalTokens),
         tokenEstimate,
         tokenComponents,
@@ -399,7 +394,7 @@ export class AgentContextManager extends ContextManagerBase<
     buildStats: AgentContextBuildStats,
     tokenUsageMeasurement: ContextBuildTokenUsageMeasurement,
     contextCompactionPolicy: ResolvedContextCompactionPolicy,
-    estimateFinalTokens: (message: AiMessage) => number,
+    estimates: readonly number[],
     contextTrace?: ContextTrace,
     tokenEstimate?: ContextBuildTokenEstimate,
     tokenComponents?: ContextTokenComponent[],
@@ -419,7 +414,7 @@ export class AgentContextManager extends ContextManagerBase<
       strategiesApplied,
       buildStats,
       enableBuildStats: this.config.ENABLE_BUILD_STATS,
-      estimateTokens: estimateFinalTokens,
+      messageTokens: estimates,
       coreTypes: this.config.CORE_MESSAGE_TYPES,
       recommendations,
       tokenUsageMeasurement,
@@ -438,7 +433,7 @@ export class AgentContextManager extends ContextManagerBase<
   private buildImageInputAdmissionEvidence(
     finalMessages: readonly AiMessage[],
     inputBudget: number,
-    estimateFinalTokens: (message: AiMessage) => number,
+    estimates: readonly number[],
   ): ImageInputAdmissionEvidence | undefined {
     let nonImageEstimatedTokens = 0;
     let initialProfileId: string | undefined;
@@ -450,7 +445,7 @@ export class AgentContextManager extends ContextManagerBase<
         (total, attachment) => total + attachment.estimatedTokens,
         0,
       );
-      nonImageEstimatedTokens += Math.max(0, estimateFinalTokens(message) - imageTokens);
+      nonImageEstimatedTokens += Math.max(0, estimates[messageIndex] - imageTokens);
       for (const imageInput of imageInputs) {
         if (initialProfileId && initialProfileId !== imageInput.profileId) {
           throw new Error('Image input estimator returned multiple profiles for one active model.');

@@ -82,14 +82,14 @@ export async function runContextPipeline<
     }
     const message = messages[index];
     const { tokens, tokenCalibration } = estimateTokens(message);
-    const state: MessageProcessingState = { message, originalIndex: index, action: 'skip', tokens };
-    if (tokenCalibration) state.tokenCalibration = tokenCalibration;
-    states[index] = state;
+    states[index] = tokenCalibration
+      ? { message, originalIndex: index, action: 'skip', tokens, tokenCalibration }
+      : { message, originalIndex: index, action: 'skip', tokens };
   }
 
   const providers = providerRegistry.getAllProviders();
   let availableBudget = totalBudget;
-  const allStrategiesApplied: string[] = [];
+  const allStrategiesApplied = new Set<string>();
 
   debug?.('🎯 [ContextPipeline] 开始 Provider 链式处理', {
     totalProviders: providers.length,
@@ -124,7 +124,8 @@ export async function runContextPipeline<
       states = result.states;
 
       availableBudget -= result.tokensUsed;
-      allStrategiesApplied.push(...result.strategiesApplied);
+      // 同一策略可逐条出现，Provider 追踪保留原始序列，汇总只需保留首次出现的顺序。
+      for (let i = 0; i < result.strategiesApplied.length; i++) allStrategiesApplied.add(result.strategiesApplied[i]);
       contextTrace?.recordProvider({
         providerName: provider.name,
         skipped: false,
@@ -162,19 +163,19 @@ export async function runContextPipeline<
 
   const finalMessages = generateFinalMessages(states);
   let coreCount = 0;
-  for (const state of states) if (state.action === 'keep_core') coreCount++;
+  for (let i = 0; i < states.length; i++) if (states[i].action === 'keep_core') coreCount++;
   buildStats.messageStats.afterCoreContext = coreCount;
   buildStats.messageStats.afterWorkingMemory = finalMessages.length;
 
   const countFinal = options.estimateFinalTokens ?? (message => estimateTokens(message).tokens);
   let finalTokens = 0;
-  for (const message of finalMessages) finalTokens += countFinal(message);
+  for (let i = 0; i < finalMessages.length; i++) finalTokens += countFinal(finalMessages[i]);
   contextTrace?.recordMessageDecisions(states);
 
   return {
     finalMessages,
     finalTokens,
-    strategiesApplied: [...new Set(allStrategiesApplied)],
+    strategiesApplied: [...allStrategiesApplied],
     states,
   };
 }
@@ -185,21 +186,32 @@ function cloneStatesForTrace(states: ReadonlyArray<MessageProcessingState>): Mes
 
 export function generateFinalMessages(states: MessageProcessingState[]): AiMessage[] {
   // 标准 Provider 通常已按原序给出保留项。只有分层或原序确实发生变化才需要排序。
-  const kept: MessageProcessingState[] = [];
-  let ordered = true;
-  for (const state of states) {
+  let previous: MessageProcessingState | undefined;
+  let count = 0;
+  for (let i = 0; i < states.length; i++) {
+    const state = states[i];
     if (!state.action.startsWith('keep_')) continue;
-    if (ordered && kept.length && compareFinalStates(kept[kept.length - 1], state) > 0) ordered = false;
-    kept.push(state);
+    if (previous && compareFinalStates(previous, state) > 0) {
+      return states.filter(item => item.action.startsWith('keep_')).sort(compareFinalStates).map(materializeMessage);
+    }
+    previous = state;
+    count++;
   }
-  if (!ordered) kept.sort(compareFinalStates);
-  // 即使没有改写，调用方也必须拿到独立的顶层消息，不能反向修改历史。
-  return kept.map(state => {
-    const message = { ...state.message };
-    message.content = state.overrideContent ?? state.message.content;
-    if (state.overrideMetadata) message.metadata = state.overrideMetadata;
-    return message;
-  });
+
+  // 有序时只分配最终数组，仍要独立复制每条消息，防止调用方反向修改历史。
+  const messages = new Array<AiMessage>(count);
+  let next = 0;
+  for (let i = 0; i < states.length; i++) {
+    if (states[i].action.startsWith('keep_')) messages[next++] = materializeMessage(states[i]);
+  }
+  return messages;
+}
+
+function materializeMessage(state: MessageProcessingState): AiMessage {
+  const message = { ...state.message };
+  message.content = state.overrideContent ?? state.message.content;
+  if (state.overrideMetadata) message.metadata = state.overrideMetadata;
+  return message;
 }
 
 function finalMessageRank(message: AiMessage): number {

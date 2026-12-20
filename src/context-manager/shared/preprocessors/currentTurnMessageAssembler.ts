@@ -11,14 +11,8 @@ export interface CurrentTurnMessageAssemblerOptions {
 type UserFencePlacement = 'before-current-user' | 'after-current-user';
 
 interface CollectedFence {
-  index: number;
   message: AiMessage;
   descriptor: FenceDescriptor;
-}
-
-interface AssemblyResult {
-  messages: AiMessage[];
-  modifiedCount: number;
 }
 
 /**
@@ -42,46 +36,40 @@ export class CurrentTurnMessageAssembler extends BasePreprocessor {
   }
 
   async process(messages: AiMessage[], _context: PreprocessorContext): Promise<PreprocessorResult> {
-    const systemResult = assembleSystemPrompt({ messages, fenceRegistry: this.fenceRegistry });
-    const userResult = assembleCurrentUserInput({
-      messages: systemResult.messages,
-      fenceRegistry: this.fenceRegistry,
-    });
-    const modifiedCount = systemResult.modifiedCount + userResult.modifiedCount;
+    // 两类围栏只会折叠相邻的连续区间。共用一次浅拷贝，避免每次组装都映射、过滤整段历史。
+    const assembled = messages.slice();
+    const systemCount = assembleSystemPrompt(assembled, this.fenceRegistry);
+    const modifiedCount = systemCount + assembleCurrentUserInput(assembled, this.fenceRegistry);
 
     return this.createResult(
       messages,
-      userResult.messages,
+      assembled,
       modifiedCount > 0 ? ['current_turn_message_assembly'] : [],
       modifiedCount,
     );
   }
 }
 
-function assembleSystemPrompt(params: {
-  messages: readonly AiMessage[];
-  fenceRegistry: FenceRegistry;
-}): AssemblyResult {
-  const systemIndex = params.messages.findIndex(message =>
+function assembleSystemPrompt(messages: AiMessage[], fenceRegistry: FenceRegistry): number {
+  const systemIndex = messages.findIndex(message =>
     message.role === 'system' && message.type === 'system_prompt'
   );
   if (systemIndex === -1) {
-    return { messages: [...params.messages], modifiedCount: 0 };
+    return 0;
   }
 
   const fences = collectAdjacentFences({
-    messages: params.messages,
+    messages,
     startIndex: systemIndex + 1,
     direction: 1,
-    fenceRegistry: params.fenceRegistry,
+    fenceRegistry,
     matches: descriptor => descriptor.llmRole === 'system' && descriptor.placement === 'after-system',
   });
   if (fences.length === 0) {
-    return { messages: [...params.messages], modifiedCount: 0 };
+    return 0;
   }
 
-  const indexesToRemove = new Set(fences.map(fence => fence.index));
-  const systemPrompt = params.messages[systemIndex];
+  const systemPrompt = messages[systemIndex];
   const assembledSystemPrompt: AiMessage = {
     ...systemPrompt,
     content: [
@@ -96,47 +84,36 @@ function assembleSystemPrompt(params: {
     },
   };
 
-  return {
-    messages: params.messages.map((message, index) =>
-      index === systemIndex ? assembledSystemPrompt : message
-    ).filter((_, index) => !indexesToRemove.has(index)),
-    modifiedCount: fences.length + 1,
-  };
+  messages.splice(systemIndex, fences.length + 1, assembledSystemPrompt);
+  return fences.length + 1;
 }
 
-function assembleCurrentUserInput(params: {
-  messages: readonly AiMessage[];
-  fenceRegistry: FenceRegistry;
-}): AssemblyResult {
-  const currentUserIndex = findLastUserInputIndex(params.messages);
+function assembleCurrentUserInput(messages: AiMessage[], fenceRegistry: FenceRegistry): number {
+  const currentUserIndex = findLastUserInputIndex(messages);
   if (currentUserIndex === -1) {
-    return { messages: [...params.messages], modifiedCount: 0 };
+    return 0;
   }
 
   const beforeFences = collectAdjacentFences({
-    messages: params.messages,
+    messages,
     startIndex: currentUserIndex - 1,
     direction: -1,
-    fenceRegistry: params.fenceRegistry,
+    fenceRegistry,
     matches: descriptor => isUserCurrentTurnPlacement(descriptor, 'before-current-user'),
   }).reverse();
   const afterFences = collectAdjacentFences({
-    messages: params.messages,
+    messages,
     startIndex: currentUserIndex + 1,
     direction: 1,
-    fenceRegistry: params.fenceRegistry,
+    fenceRegistry,
     matches: descriptor => isUserCurrentTurnPlacement(descriptor, 'after-current-user'),
   });
 
   if (beforeFences.length === 0 && afterFences.length === 0) {
-    return { messages: [...params.messages], modifiedCount: 0 };
+    return 0;
   }
 
-  const indexesToRemove = new Set([
-    ...beforeFences.map(fence => fence.index),
-    ...afterFences.map(fence => fence.index),
-  ]);
-  const currentUser = params.messages[currentUserIndex];
+  const currentUser = messages[currentUserIndex];
   const assembledUser: AiMessage = {
     ...currentUser,
     content: [
@@ -153,12 +130,9 @@ function assembleCurrentUserInput(params: {
     },
   };
 
-  return {
-    messages: params.messages.map((message, index) =>
-      index === currentUserIndex ? assembledUser : message
-    ).filter((_, index) => !indexesToRemove.has(index)),
-    modifiedCount: indexesToRemove.size + 1,
-  };
+  const count = beforeFences.length + 1 + afterFences.length;
+  messages.splice(currentUserIndex - beforeFences.length, count, assembledUser);
+  return count;
 }
 
 function findLastUserInputIndex(messages: readonly AiMessage[]): number {
@@ -201,7 +175,7 @@ function collectAdjacentFences(params: {
       break;
     }
 
-    result.push({ index, message, descriptor });
+    result.push({ message, descriptor });
   }
 
   return result;

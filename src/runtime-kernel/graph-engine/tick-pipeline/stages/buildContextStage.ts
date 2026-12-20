@@ -97,7 +97,12 @@ function createContextLedgerEntry(
   ctx: Readonly<Pick<TickPipelineContext, 'conversationId' | 'turnId' | 'input'>>,
   contextBuildResult: Awaited<ReturnType<GraphExecutorContextBuilder['build']>>,
 ) {
-  const keptComponents = contextBuildResult.tokenComponents?.filter((component) => component.kept !== false) ?? [];
+  const components = contextBuildResult.tokenComponents;
+  if (!components?.length) return undefined;
+  // 账本构造器会复制数组。全部保留时无需先复制一份完全相同的分项。
+  const keptComponents = components.some(component => component.kept === false)
+    ? components.filter(component => component.kept !== false)
+    : components;
   if (keptComponents.length === 0) {
     return undefined;
   }

@@ -37,8 +37,6 @@ export function convertEventToAiMessage(event: RuntimeEvent): AiMessage {
       sampleIds: replacedIds.slice(0, 3),
     });
 
-    const projected = runtimeEvents.projectRuntimeEventToAiMessage(event);
-    if (projected) return projected;
   }
   const projected = runtimeEvents.projectRuntimeEventToAiMessage(event);
   if (projected) return projected;
@@ -46,13 +44,16 @@ export function convertEventToAiMessage(event: RuntimeEvent): AiMessage {
 }
 
 export function convertEventsToAiMessages(events: RuntimeEvent[]): AiMessage[] {
-  const messages: AiMessage[] = [];
-  for (const event of events) {
+  const messages = new Array<AiMessage>(events.length);
+  let next = 0;
+  for (let i = 0; i < events.length; i++) {
+    const event = events[i];
     if (!runtimeEvents.shouldEnterAgentContext(event)) continue;
     // 带工具调用的流式正文已由同一轮的 tool_call_decision 保存完整 ordered parts。
     if (event.type === 'final_answer' && event.completion_reason === 'tool_call') continue;
-    messages.push(convertEventToAiMessage(event));
+    messages[next++] = convertEventToAiMessage(event);
   }
+  messages.length = next;
   return messages;
 }
 

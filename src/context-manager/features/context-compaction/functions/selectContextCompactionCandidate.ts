@@ -9,7 +9,7 @@ import type { SelectContextCompactionCandidateInput } from '../definitions/conte
 import { CONTEXT_COMPACTION_REMINDER } from '../definitions/contextCheckpointFormat';
 
 interface CandidateSegment {
-  readonly messages: AiMessage[];
+  readonly indexes: number[];
   endIndex: number;
   tokenEstimate: number;
   toolGroupCount: number;
@@ -51,7 +51,7 @@ export function selectContextCompactionCandidate(
     .reduce((earliest, group) => Math.min(earliest, group.startIndex), messages.length);
   const replaceableEndIndex = Math.min(earliestRetainedToolIndex, earliestIncompleteToolIndex);
   const latestUserIndex = findLatestUserInputIndex(messages);
-  const latestSummary = findLatestHistorySummary(messages);
+  const summaryIndex = findLatestSummaryIndex(messages);
   const protectedMessageIds = collectProtectedMessageIds({
     messages,
     latestUserIndex,
@@ -77,7 +77,7 @@ export function selectContextCompactionCandidate(
   }
 
   const currentTokenEstimate = messages.reduce(
-    (total, message) => total + input.estimateTokens(message),
+    (total, message, index) => total + input.estimateTokens(message, index),
     0,
   );
   const fixedPromptTokenEstimate = Math.max(0, input.inputBudgetTokens - input.totalBudget);
@@ -97,16 +97,24 @@ export function selectContextCompactionCandidate(
   );
   const selected = selectContinuousSegment({
     messages, eligibleGroups, replaceableEndIndex, toolMessageIds, protectedMessageIds,
-    latestSummary, requiredReleaseTokens, estimateTokens: input.estimateTokens,
+    latestSummary: messages[summaryIndex], requiredReleaseTokens, estimateTokens: input.estimateTokens,
   });
   if (!selected) return undefined;
 
   // HistoryPurification 只认最新 summary。每一代新摘要都必须显式吞掉上一代及其来源，
   // 否则提交新摘要后，旧摘要覆盖的原始历史会重新出现。
-  const replacementMessages = dedupeMessages([
-    ...(latestSummary ? [latestSummary] : []),
-    ...selected.messages,
-  ]);
+  const replacementMessages: AiMessage[] = [];
+  const seen = new Set<string>();
+  let replacedTokenEstimate = 0;
+  function include(index: number): void {
+    const message = messages[index];
+    if (seen.has(message.id)) return;
+    seen.add(message.id);
+    replacementMessages.push(message);
+    replacedTokenEstimate += input.estimateTokens(message, index);
+  }
+  if (summaryIndex >= 0) include(summaryIndex);
+  for (let i = 0; i < selected.indexes.length; i++) include(selected.indexes[i]);
   // 普通问答没有需要递归展开的来源，不必为所有保留消息建立第二份 ID 索引。
   const sources = indexReplacementSources(input.replacementSourceMessages ?? [], messages);
   const replacedMessageIds = sources
@@ -120,13 +128,10 @@ export function selectContextCompactionCandidate(
     sourceMessageIds,
     replacedMessageIds,
     originalMessageCount: replacementMessages.length,
-    includedOldSummary: latestSummary !== undefined,
+    includedOldSummary: summaryIndex >= 0,
     nextSummarySeq: sources ? nextSummarySeq(sources.values()) : 1,
     sourceTokenEstimate: currentTokenEstimate,
-    replacedTokenEstimate: replacementMessages.reduce(
-      (total, message) => total + input.estimateTokens(message),
-      0,
-    ),
+    replacedTokenEstimate,
     replacedToolGroupCount: selected.toolGroupCount,
     keptToolGroupCount: retainedCompleteGroups.length,
     replaceableRangeExhausted: selected.exhausted,
@@ -168,19 +173,19 @@ function selectContinuousSegment(input: {
     }
     if (!current || index > current.endIndex + 1) {
       if (current && (!largest || current.tokenEstimate > largest.tokenEstimate)) largest = current;
-      current = { messages: [], endIndex: index, tokenEstimate: 0, toolGroupCount: 0, exhausted: true };
+      current = { indexes: [], endIndex: index, tokenEstimate: 0, toolGroupCount: 0, exhausted: true };
     }
     // 迟到的工具输出与调用之间可能仍有普通消息。保留原有组内顺序，不跳过中间项。
     current.endIndex = Math.max(current.endIndex, group?.endIndex ?? index);
     if (group) {
       current.toolGroupCount++;
-      for (const item of group.messages) {
-        current.messages.push(item);
-        current.tokenEstimate += input.estimateTokens(item);
+      for (const position of group.messageIndexes) {
+        current.indexes.push(position);
+        current.tokenEstimate += input.estimateTokens(input.messages[position], position);
       }
     } else {
-      current.messages.push(message);
-      current.tokenEstimate += input.estimateTokens(message);
+      current.indexes.push(index);
+      current.tokenEstimate += input.estimateTokens(message, index);
     }
   }
   return largest && current && largest.tokenEstimate >= current.tokenEstimate ? largest : current;
@@ -245,15 +250,6 @@ function collectReplacementClosure(
   return [...ids];
 }
 
-function dedupeMessages(messages: readonly AiMessage[]): AiMessage[] {
-  const seen = new Set<string>();
-  return messages.filter(message => {
-    if (seen.has(message.id)) return false;
-    seen.add(message.id);
-    return true;
-  });
-}
-
 function findLatestUserInputIndex(messages: readonly AiMessage[]): number {
   for (let index = messages.length - 1; index >= 0; index -= 1) {
     if (messages[index]?.type === 'user_input') return index;
@@ -261,15 +257,14 @@ function findLatestUserInputIndex(messages: readonly AiMessage[]): number {
   return -1;
 }
 
-function findLatestHistorySummary(messages: readonly AiMessage[]): AiMessage | undefined {
-  return messages
-    .filter(message => message.type === 'history_summary')
-    .reduce<AiMessage | undefined>((latest, message) => {
-      if (!latest) return message;
-      return (message.metadata?.summarySeq ?? -1) > (latest.metadata?.summarySeq ?? -1)
-        ? message
-        : latest;
-    }, undefined);
+function findLatestSummaryIndex(messages: readonly AiMessage[]): number {
+  let latest = -1;
+  for (let i = 0; i < messages.length; i++) {
+    const message = messages[i];
+    if (message.type !== 'history_summary') continue;
+    if (latest < 0 || (message.metadata?.summarySeq ?? -1) > (messages[latest].metadata?.summarySeq ?? -1)) latest = i;
+  }
+  return latest;
 }
 
 function nextSummarySeq(messages: Iterable<AiMessage>): number {
@@ -303,8 +298,15 @@ function fingerprintReplacementPlan(ids: readonly string[]): string {
   // 历史指纹按码点取首个 UTF-16 单元。逐段处理，保留 ID 之间的 NUL，避免拼出整份长字符串。
   for (let i = 0; i < ids.length; i++) {
     if (i > 0) hash = Math.imul(hash, 0x01000193);
-    for (const character of ids[i]) {
-      hash = Math.imul(hash ^ character.charCodeAt(0), 0x01000193);
+    const id = ids[i];
+    for (let j = 0; j < id.length; j++) {
+      const unit = id.charCodeAt(j);
+      hash = Math.imul(hash ^ unit, 0x01000193);
+      // 旧版按码点迭代，遇到合法代理对只计高位。单独的代理单元仍按原值处理。
+      if (unit >= 0xd800 && unit <= 0xdbff) {
+        const next = id.charCodeAt(j + 1);
+        if (next >= 0xdc00 && next <= 0xdfff) j++;
+      }
     }
   }
   return `context_compaction_${(hash >>> 0).toString(16).padStart(8, '0')}`;

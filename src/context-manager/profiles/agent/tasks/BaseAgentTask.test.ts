@@ -31,6 +31,19 @@ describe('BaseAgentTask.buildMessages', () => {
     fileName: 'diagram.png',
   };
 
+  it('超长历史仍能在裁剪前组装，当前轮后的消息不被移动', () => {
+    const history = Array.from({ length: 150_000 }, (_, i): AiMessage => ({
+      id: String(i), role: 'user', type: 'user_input', content: '好', timestamp: i,
+    }));
+    const messages = task.buildMessages({
+      query: '不能重复追加', promptKey: 'default', currentUserEventId: '149998',
+    }, history);
+    expect(messages).toHaveLength(history.length + 1);
+    expect(messages[1]).toBe(history[0]);
+    expect(messages.at(-2)).toBe(history.at(-2));
+    expect(messages.at(-1)).toBe(history.at(-1));
+  });
+
   it('history 不含 user 时，应追加当前 query 作为 standalone user message', () => {
     const request: AgentProfileRequest = {
       query: '当前问题',

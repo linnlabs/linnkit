@@ -18,5 +18,6 @@ export interface SelectContextCompactionCandidateInput {
   readonly inputBudgetTokens: number;
   readonly policy: ResolvedContextCompactionPolicy;
   readonly mustKeepPolicy: MustKeepPolicy;
-  readonly estimateTokens: (message: AiMessage) => number;
+  /** 位置对应最终视图。跨过中间消息的工具输出仍用自身的实际序号。 */
+  readonly estimateTokens: (message: AiMessage, index: number) => number;
 }
