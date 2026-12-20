@@ -108,6 +108,25 @@ describe('package.runtime-import — dist 子入口隔离 import 烟雾测试', 
     );
   });
 
+  it.each(['js', 'cjs'])('runtime-kernel.%s 从发行包精确读取六种编码，不退回字符估算', async format => {
+    // node -e 加载 ESM 时可能同时存在外层脚本的 __filename。必须按模块自身定位词表。
+    const load = format === 'js' ? "await import('./dist/runtime-kernel.js')" : "require('./dist/runtime-kernel.cjs')";
+    const result = await nodeRun(['-e', `
+      (async () => {
+        const { llm } = ${load};
+        const { get_encoding } = require('tiktoken');
+        const text = 'Hello 🌏 这是多语言上下文。';
+        for (const encoding of ['gpt2', 'r50k_base', 'p50k_base', 'p50k_edit', 'cl100k_base', 'o200k_base']) {
+          const reference = get_encoding(encoding);
+          const port = llm.createDefaultTokenizerPort({ encoding, avgCharsPerToken: 1000 });
+          require('node:assert/strict').equal(port.estimateText(text), reference.encode(text).length, encoding);
+          reference.free();
+        }
+      })();
+    `]);
+    expect(result.exitCode, result.stderr).toBe(0);
+  });
+
   describe('跨公开入口的 ToolContext runtime 身份', () => {
     const MODULE_PAIRS = [
       ['dist/index.js', 'dist/runtime-kernel.js', 'esm'],
@@ -238,14 +257,14 @@ describe('package.runtime-import — dist 子入口隔离 import 烟雾测试', 
     ] as const;
 
     it.each(TIKTOKEN_USERS)(
-      '%s 必须以 external 形式 require/import "tiktoken"（不能 inline）',
+      '%s 必须以 external 形式 require/import "tiktoken/lite"（不能 inline）',
       async (rel) => {
         const content = await readDistributionGraph(rel);
         const isCjs = rel.endsWith('.cjs');
         if (isCjs) {
-          expect(content).toMatch(/require\(["']tiktoken["']\)/);
+          expect(content).toMatch(/require\(["']tiktoken\/lite["']\)/);
         } else {
-          expect(content).toMatch(/from\s*["']tiktoken["']/);
+          expect(content).toMatch(/from\s*["']tiktoken\/lite["']/);
         }
       }
     );

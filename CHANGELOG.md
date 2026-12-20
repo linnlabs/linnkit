@@ -16,6 +16,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [0.51.6] - 2026-12-20
+
+### Changed
+
+- Use the lightweight tiktoken WebAssembly module and read each bundled vocabulary on first use. Node hosts should keep the full tiktoken package available at runtime, including its lite module and encoder JSON files. Supported encodings, special token handling and the estimation fallback are unchanged.
+
+---
+
 ## [0.51.5] - 2026-12-20
 
 ### Changed

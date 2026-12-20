@@ -10,8 +10,8 @@ vi.mock('../logger', () => ({
   }),
 }));
 
-vi.mock('tiktoken', () => ({
-  get_encoding: vi.fn(() => {
+vi.mock('tiktoken/lite', () => ({
+  Tiktoken: vi.fn(function UnavailableEncoder() {
     throw new Error('tiktoken unavailable');
   }),
 }));

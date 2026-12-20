@@ -1,4 +1,8 @@
-import { get_encoding, Tiktoken } from 'tiktoken';
+import { readFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
+import type { get_encoding } from 'tiktoken';
+import { Tiktoken } from 'tiktoken/lite';
+import { z } from 'zod';
 import type { AssistantReplayPart } from '../contracts';
 import type { LlmRequestMessage } from '../ports';
 import { Logger } from './logger';
@@ -13,6 +17,12 @@ export interface TokenEstimateOptions {
   /** 单个 tool_call 的额外 token 开销估算。 */
   toolCallOverhead?: number;
 }
+
+const encoderData = z.object({
+  bpe_ranks: z.string(),
+  special_tokens: z.record(z.string(), z.number()),
+  pat_str: z.string(),
+});
 
 export class TokenCalculator {
   private static readonly BYTES_PER_TOKEN_LATIN = 4;
@@ -47,7 +57,12 @@ export class TokenCalculator {
       return cached;
     }
 
-    const encoder = get_encoding(encodingName);
+    // 只加载已准入编码的官方词表。直接读取可让 JS 原文在 WASM 构造后释放，
+    // 避免 require 的模块缓存与编码器同时长驻。按当前入口解析，兼容 ESM 和 CJS。
+    const resolve = createRequire(import.meta.url ?? __filename).resolve;
+    const file = resolve(`tiktoken/encoders/${encodingName}.json`);
+    const data = encoderData.parse(JSON.parse(readFileSync(file, 'utf8')));
+    const encoder = new Tiktoken(data.bpe_ranks, data.special_tokens, data.pat_str);
     this.encoderCache.set(encodingName, encoder);
     return encoder;
   }

@@ -17,7 +17,7 @@ import { describe, expect, it } from 'vitest';
 import { readDistributionGraph } from './readDistributionGraph';
 
 const FORBIDDEN_PATTERNS: ReadonlyArray<{ name: string; pattern: RegExp }> = [
-  { name: 'tiktoken (wasm 运行时)', pattern: /["']tiktoken["']/ },
+  { name: 'tiktoken (wasm 运行时)', pattern: /["']tiktoken(?:\/|["'])/ },
   { name: 'tiktoken_bg.wasm 资源路径', pattern: /tiktoken_bg\.wasm/ },
   { name: 'node:async_hooks', pattern: /["'](?:node:)?async_hooks["']/ },
   { name: 'node:child_process', pattern: /["'](?:node:)?child_process["']/ },
