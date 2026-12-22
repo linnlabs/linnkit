@@ -109,7 +109,6 @@ function mergeTokenEstimation(
   return {
     ...base,
     ...override,
-    calibration: mergeObject(base?.calibration, override?.calibration),
     remoteCount: mergeObject(base?.remoteCount, override?.remoteCount),
   };
 }

@@ -8,6 +8,7 @@ import type { TickStage } from '../types';
 import { emitAuditEnvelope } from '../../../audit/emitAudit';
 import { runIdFromTurnId } from '../../../../contracts';
 import type { ToolCallStreamingPolicy } from '../../../tools/toolContracts';
+import { readPromptUsageCoefficient } from '../../functions/promptUsageCalibration';
 import { estimateToolDefinitionTokens } from '../../functions/promptUsageComponents';
 
 export interface PrepareCallStageDependencies {
@@ -21,6 +22,8 @@ export function createPrepareCallStage(dependencies: PrepareCallStageDependencie
     id: 'prepare_call',
     reads: [
       'request',
+      'history',
+      'latestContextUsage',
       'executorLocal',
       'forceFinalAnswer',
       'conversationId',
@@ -35,6 +38,7 @@ export function createPrepareCallStage(dependencies: PrepareCallStageDependencie
       'toolCallStreamingPolicies',
       'llmOptions',
       'toolDefinitionTokens',
+      'calibrationCoefficient',
     ],
     async run(ctx) {
       const requestedModelId = ctx.request.model_id;
@@ -107,7 +111,12 @@ export function createPrepareCallStage(dependencies: PrepareCallStageDependencie
         llmOptions.reasoning_effort = effectiveEffort;
       }
 
-      const toolDefinitionTokens = estimateToolDefinitionTokens({
+      const calibrationCoefficient = readPromptUsageCoefficient({
+        modelId,
+        history: ctx.history,
+        latest: ctx.latestContextUsage,
+      });
+      const localToolDefinitionTokens = estimateToolDefinitionTokens({
         tools: llmOptions.tools,
         toolChoice: llmOptions.tool_choice,
         modelId,
@@ -119,7 +128,8 @@ export function createPrepareCallStage(dependencies: PrepareCallStageDependencie
         toolSchemas,
         toolCallStreamingPolicies,
         llmOptions,
-        toolDefinitionTokens,
+        toolDefinitionTokens: Math.ceil(localToolDefinitionTokens * (calibrationCoefficient ?? 1)),
+        calibrationCoefficient,
       };
     },
   });

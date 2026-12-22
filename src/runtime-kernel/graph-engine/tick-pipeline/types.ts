@@ -79,6 +79,8 @@ export interface TickInput {
    * - 该字段仅用于“本次 tick 的 LLM 输入”，不得写入历史事件或持久化
    */
   executorLocal?: ExecutorLocalState;
+  /** 本次 run 内最近一次成功 Prompt 的占用，用来把本地估算换算到真实用量口径。 */
+  latestContextUsage?: ContextUsageSnapshot;
   summarizationCallbacks?: SummarizationCallbacks;
   runtimeEventCommitPort?: RuntimeEventCommitPort;
 }
@@ -116,6 +118,9 @@ export interface TickPipelineContext {
   toolCallStreamingPolicies: Readonly<Record<string, ToolCallStreamingPolicy>>;
   llmOptions: LlmCallOptions;
   toolDefinitionTokens: number;
+  /** 本次 run 内最近一次成功 Prompt 的占用；首次调用没有。 */
+  latestContextUsage?: ContextUsageSnapshot;
+  calibrationCoefficient?: number;
   promptBudget?: EffectivePromptBudget;
   promptUsageMeasurementPolicy?: PromptUsageMeasurementPolicy;
   promptUsageCandidate?: ContextUsageSnapshot;

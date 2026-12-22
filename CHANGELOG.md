@@ -14,6 +14,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- After a successful call, `ContextUsageSnapshot.used_tokens` is the input reported by the provider (uncached, cache read and cache write) instead of the local estimate. The new optional `local_estimate_tokens` keeps the local estimate of the same prompt.
+- Local estimates are scaled by the ratio between the two for the next call to the same model: during a run from the last successful prompt, at the start of a run from the latest `run_execution_metrics` in history. Tool definitions, message budgeting, compaction planning and the final measurement share the ratio. Reports below half or above twice the local estimate are treated as incomplete and ignored.
+- `graph.readPromptUsageCoefficient()` exposes the ratio to Hosts that estimate a prompt outside a run.
+
+### Changed
+
+- Host context builders must forward `GraphExecutorContextBuildInput.calibrationCoefficient` through `promptBudgetLimits`. Builders that do not forward it keep using unscaled local estimates.
+
+### Removed
+
+- The sample-based calibration it replaces: `TokenUsageCalibrationSample`, `contextPolicy.tokenEstimation.calibration`, `AgentOrchestratorOptions.resolveTokenCalibration`, and the sample and route fields of `TokenUsageCalibrationTrace`. It required the Host to collect samples for a declared `TokenRoute`. Existing policies that still contain `calibration` keep loading; the key is ignored.
+
 ---
 
 ## [0.53.0] - 2026-12-22

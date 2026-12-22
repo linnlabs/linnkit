@@ -123,6 +123,7 @@ export class LlmNode implements GraphNode {
           signal,
           forceFinalAnswer,
           executorLocal,
+          latestContextUsage: graphLocal.contextUsage,
           summarizationCallbacks,
           runtimeEventCommitPort,
         },

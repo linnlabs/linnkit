@@ -30,7 +30,7 @@
 | `graph_node` | `runGraphNodeWithTelemetry` | 每个 graph node 执行耗时 |
 | `run_lifecycle` | `runWithLifecycleTelemetry` | spawned；终态还带 `stepsUsed / maxSteps / terminalReason` |
 
-`llm_call.canonicalUsage` 是 provider 响应 usage 的标准口径，适合接成本聚合和 actual usage 统计；`context_build.tokenEstimate` 是上下文构建期估算，适合做裁剪解释和 calibration 配对。两者不是同一个数字，完整说明见 [`token-management.md`](./token-management.md)。
+`llm_call.canonicalUsage` 是 provider 响应 usage 的标准口径，适合接成本聚合和 actual usage 统计；`context_build.tokenEstimate` 是上下文构建期估算，适合解释裁剪。两者不是同一个数字，完整说明见 [`token-management.md`](./token-management.md)。
 
 `context_compaction` 只记录安全指标，不记录 checkpoint 正文。`generationAttempted` 明确区分“已发出 Provider 请求”和“发送前被容量或护栏阻断”；只有前者消耗 attempt 护栏。`beforeTokens / afterTokens / compactionInputTokens` 分别回答触发时占用、重建后占用和压缩请求自身成本；`compressionRatio` 保留原始压缩比并允许大于等于 1，便于审计无效结果；`canonicalUsage` 保留 Provider actual cache read/write。`outcome=completed` 只在摘要已经通过 admission 并完成 durable commit 后出现。
 

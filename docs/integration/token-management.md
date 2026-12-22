@@ -1,6 +1,6 @@
-# Token Management · token 口径、估算、账本与校准
+# Token Management · token 口径、估算、账本与真实用量换算
 
-> **What** · linnkit 里所有 token 数字的口径地图：上下文预算估算、remote preflight count、provider response usage、context component ledger、cost 与 calibration。
+> **What** · linnkit 里所有 token 数字的口径地图：上下文预算估算、remote preflight count、provider response usage、context component ledger、cost 与真实用量换算。
 > **When to read** · 你要接自定义 tokenizer / remote count；要做成本统计；看到 `tokenUsage.used`、`ContextTrace.finalTokens`、`canonicalUsage` 不知道该信哪个；要排查上下文为什么被裁。
 > **Prerequisites** · [`context-engineering.md`](./context-engineering.md) · [`telemetry.md`](./telemetry.md) · [`llm-provider.md`](./llm-provider.md)。
 > **Key exports** · `TokenizerPort` / `TokenCounterPort` from `@linnlabs/linnkit/ports` · `CanonicalLlmUsage` / `TokenRoute` / `TokenLedgerEntry` / `ContextBuildTokenEstimate` / `ContextUsageSnapshot` from `@linnlabs/linnkit/contracts`。
@@ -16,11 +16,11 @@ linnkit 不做一个大而全的 `TokenManager`。统一的是**合同、来源�
 
 | 口径 | 来源 | 是否驱动本轮裁剪 | 是否用于计费 | 常见字段 |
 |---|---|---:|---:|---|
-| 构建期本地估算 | `TokenizerPort` + calibration | 是 | 否 | `ContextTrace.finalTokens`、`ContextBuildTokenEstimate.finalTokens`、`message-decision.tokens` |
+| 构建期本地估算 | `TokenizerPort` × 换算系数（§3.1） | 是 | 否 | `ContextTrace.finalTokens`、`ContextBuildTokenEstimate.finalTokens`、`message-decision.tokens` |
 | 发送前 remote count | `TokenCounterPort`，按 `TokenRoute` 调 provider / gateway | 否，本轮裁剪已结束 | 否 | `ContextTrace.remoteTokenCount`、`ContextBuildResult.tokenUsage` |
-| provider 响应 usage | canonical stream 的 `usage` 事件 | 否，调用已经完成 | 是，且只在 `confidence:'actual'` 时可进真实 cost / calibration | `TelemetryEvent.kind='llm_call'`、`CanonicalLlmUsage`、`TokenLedgerEntry.kind='llm-usage'` |
+| provider 响应 usage | canonical stream 的 `usage` 事件 | 否，调用已经完成 | 是，且只在 `confidence:'actual'` 时可进真实 cost 与换算 | `TelemetryEvent.kind='llm_call'`、`CanonicalLlmUsage`、`TokenLedgerEntry.kind='llm-usage'` |
 | context component 分项 | context build 结束后按最终 states 聚合 | 否，是观测账本 | 否 | `ContextTrace.tokenComponents`、`context_build.tokenComponents`、`TokenLedgerEntry.kind='context-component'` |
-| 最近成功 Prompt 快照 | Graph 在 reminder 后按最终 messages + tools 测量，成功 attempt 才提交 | 否 | 否 | `ContextUsageSnapshot`、Graph checkpoint `contextUsage` |
+| 最近成功 Prompt 快照 | Graph 在 reminder 后按最终 messages + tools 测量；attempt 成功且 provider 上报了真实输入量时，换成真实值 | 决定下一次的换算系数 | 否 | `ContextUsageSnapshot`、Graph checkpoint `contextUsage` |
 
 所有新接入 telemetry / ledger / usage 合同的 token 数字都应该带 `source` 和 `confidence`。不要只看数字大小，还要看它从哪里来。
 
@@ -34,7 +34,7 @@ AgentSpec.contextPolicy
      ▼
 ContextManagerBase
   ├─ TokenizerPort 估算每条 AiMessage
-  ├─ calibration 用上一轮 actual 样本修正估算
+  ├─ 按 Graph 传入的换算系数修正估算
   └─ ContextProvider 根据估算 token 做裁剪、摘要触发、工具历史截断
      ▼
 Context Manager messages 已确定
@@ -53,13 +53,24 @@ LLM 调用完成
   ├─ LlmNode 通过 RuntimeEventSink 发布 ephemeral context_usage_snapshot
   ├─ canonical stream 产生 actual usage
   ├─ llm_call telemetry 写入 usage ledger / run cost
-  ├─ host calibration collector 把 context_build local estimate 与 llm_call actual usage 配对
+  ├─ Graph 用 actual usage 更新 ContextUsageSnapshot，并保留同一 Prompt 的本地估算
   └─ execution settlement 用最新快照发布 durable run_execution_metrics
      ▼
-下一轮 context build 读取样本，calibration 生效
+下一次 prepare_call 读取快照得到换算系数，裁剪、压缩与计量一起生效
 ```
 
-这里有一个刻意设计的边界：**remote count 在裁剪之后调用，只记录更准的发送前测量，不重跑本轮裁剪**。Context Manager 内的 remote count 解释 messages 构建结果；Graph 的最终 remote count 则覆盖 reminder 后 messages + tools，并形成产品可持久化快照。如果要让 remote count 影响后续裁剪，仍需通过 calibration 在下一轮生效。
+### 3.1 本地估算按真实用量换算
+
+不同模型的分词不同，本地估算对某个模型可能长期偏高或偏低。Graph 在每次成功调用后记录“真实输入量 ÷ 同一 Prompt 的本地估算”，下一次把所有本地估算乘上这个系数。
+
+- **系数来源**：本次 run 最近一次成功 Prompt 的快照；首次调用从 history 里最近的 `run_execution_metrics.context_usage` 恢复。Host 只要照常持久化运行结算，不需要另存样本。
+- **适用范围**：只用于产生它的模型。换模型、fallback、没有真实用量时直接使用本地估算。
+- **统一口径**：`GraphExecutorContextBuildInput.calibrationCoefficient` 必须由 Host 的 Context Builder 转交 `promptBudgetLimits`。工具定义、消息裁剪、压缩计划和最终计量都用它；只改其中一处，会在压缩触发之前先静默裁掉历史。
+- **为什么用比值，不用“上次真实用量 + 新增估算”**：内容增加时两者一样准；压缩后内容大幅减少，相减会把全部分词差异留给剩下的少量内容，甚至算出负数。
+- **不采用的真实用量**：真实输入不到本地估算的一半，或超过两倍，说明 provider 上报不完整（例如漏掉缓存命中），保留本地估算。
+
+
+这里有一个刻意设计的边界：**remote count 在裁剪之后调用，只记录更准的发送前测量，不重跑本轮裁剪**。Context Manager 内的 remote count 解释 messages 构建结果；Graph 的最终 remote count 则覆盖 reminder 后 messages + tools，并形成产品可持久化快照。后续裁剪只受 provider 响应的真实用量影响，不受 remote count 影响。
 
 但 Graph 会用这份最终测量做当前 attempt 的容量门禁：`used_tokens <= input_budget_tokens` 才能调 Provider；严格超出时抛 `llm.prompt.input_budget_exceeded`。这不是第二轮裁剪，而是副作用前的 fail-closed admission。被拒绝的候选可进入 typed error metadata 用于诊断，但不得冒充成功 `ContextUsageSnapshot`。
 
@@ -72,7 +83,7 @@ fallback 仍保留主调用已决定的输出量，不重建另一套 Prompt；�
 EventStore，Host 需要历史恢复时应持久化 execution 最终 `run_execution_metrics.context_usage`。完整生命周期见
 [`realtime.md`](./realtime.md)。
 
-最终消息的校准估算在一次构建内按消息对象复用，供图片准入、压缩计划和用量分布读取。分词端口对同一模型、同一消息应给出稳定结果。预处理来源与裁剪后的最终消息即使 ID 相同也不能混用。下一次构建、更新模型或重建摘要后重新计算。远端计数和最终请求的计量仍分别执行。
+最终消息换算后的估算在一次构建内按消息对象复用，供图片准入、压缩计划和用量分布读取。分词端口对同一模型、同一消息应给出稳定结果。预处理来源与裁剪后的最终消息即使 ID 相同也不能混用。下一次构建、更新模型或重建摘要后重新计算。远端计数和最终请求的计量仍分别执行。
 
 ## 4. `ContextBuildResult.tokenUsage` 怎么读
 
@@ -80,11 +91,11 @@ EventStore，Host 需要历史恢复时应持久化 execution 最终 `run_execut
 
 | 字段 | 含义 |
 |---|---|
-| `used` | 如果 remote count 成功 applied，就是 remote count 的输入 token；否则是本地校准估算 |
+| `used` | 如果 remote count 成功 applied，就是 remote count 的输入 token；否则是换算后的本地估算 |
 | `remaining` | `totalBudget - used` |
 | `messageBudget` | 本轮 Context Manager 实际用于 messages 裁剪的预算 |
 | `inputBudget` | 有效窗口扣除显式响应预留后的完整 Prompt 输入预算；有 route 且未声明预留时，只保留一个生成 token |
-| `toolDefinitionTokens` | 在 messages 之前预留的 prepared Tool definitions 本地估算 |
+| `toolDefinitionTokens` | 在 messages 之前预留的 prepared Tool definitions 估算（已换算） |
 | `source` | `local-estimate` / `provider-preflight-count` / `host-supplied` / `test-fixture` 等 |
 | `confidence` | `estimate` / `provider-estimate` / `actual` |
 
@@ -97,15 +108,15 @@ EventStore，Host 需要历史恢复时应持久化 execution 最终 `run_execut
 | `TokenizerPort` | 可选 | 默认 tokenizer 不够准时注入；必须包含 message overhead、tool call arguments、tool_call_id 等开销层级 |
 | `TokenCounterPort` | 可选 | 按 `TokenRoute` 调正确 endpoint；禁止只看 modelId 绕去官方 endpoint |
 | `canonicalUsage` | 强烈建议 | 在 LLM adapter 里把 provider usage 归一化成 `CanonicalLlmUsage`；unknown 时宁可不返回，不要伪造 0 |
-| `TokenRoute` | 建议 | 在 model catalog 声明不透明 capabilityId、baseURL、modelId、endpointModelId、capabilities，让 remote count / calibration 按 route 隔离 |
+| `TokenRoute` | 建议 | 在 model catalog 声明不透明 capabilityId、baseURL、modelId、endpointModelId、capabilities，让 remote count 按 route 隔离 |
 | pricing / cost | 需要成本统计时 | host 解析价格、币种、阶梯、套餐；linnkit 只提供薄的 `computeCost(usage, pricing)` |
-| telemetry collector | 需要回灌或成本统计时 | 消费 `context_build` 与 `llm_call`，写 run cost、calibration 样本、长期用量表 |
+| telemetry collector | 需要成本统计时 | 消费 `context_build` 与 `llm_call`，写 run cost、长期用量表 |
 
 ## 6. 不要做什么
 
 - 不要把 `ContextTrace.finalTokens` 当 provider actual usage。
 - 不要把 `ContextBuildResult.tokenUsage.used` 当计费数字，除非它的来源和可信度正好符合你的业务要求。
-- 不要在 context-manager 的功能代码里直接调用 `TokenCalculator`。预算口径必须走 `TokenizerPort`，这样 host 自定义 tokenizer 与 calibration 才不会失效。
+- 不要在 context-manager 的功能代码里直接调用 `TokenCalculator`。预算口径必须走 `TokenizerPort`，这样 host 自定义 tokenizer 与换算系数才不会失效。
 - 不要把 provider family 的 usage 字段映射写进 linnkit core。Anthropic / Gemini / OpenRouter 等差异属于 host adapter。
 - 不要只用 model name 做 remote count。中转站、私有 baseURL、同名 endpoint model 的 token 能力可能不同，必须看 `TokenRoute`。
 
@@ -116,4 +127,4 @@ EventStore，Host 需要历史恢复时应持久化 execution 最终 `run_execut
 - `ContextTrace.events[*].kind='message-decision'` 的 `tokens` 来自你的 tokenizer。
 - `ContextTrace.finalTokens` 等于最终 messages 按你的 tokenizer 的合计。
 - 如果启用 remote count，`ContextTrace.remoteTokenCount.applied=true` 且 `ContextBuildResult.tokenUsage.source/confidence` 反映 remote count 返回值。
-- 如果启用 calibration，先跑足够 actual usage 样本，再断言下一轮 `ContextTrace.tokenCalibration.applied=true` 且 `deltaTokens` 非 0。
+- 让第一次调用返回与本地估算不同的 actual usage，再断言下一次 `ContextTrace.tokenCalibration.applied=true`，且 `ContextUsageSnapshot.used_tokens` 按同一比例变化。

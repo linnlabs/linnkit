@@ -23,6 +23,8 @@ const tickPipelineContextKeys = [
   'toolCallStreamingPolicies',
   'llmOptions',
   'toolDefinitionTokens',
+  'latestContextUsage',
+  'calibrationCoefficient',
   'promptBudget',
   'promptUsageMeasurementPolicy',
   'promptUsageCandidate',

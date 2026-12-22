@@ -90,6 +90,11 @@ export const ContextUsageSnapshot = z.object({
   budget_model_id: z.string().min(1),
   served_model_id: z.string().min(1).optional(),
   used_tokens: contextUsageTokenCount,
+  /**
+   * 同一 Prompt 未换算的本地估算总量（含工具定义与图片）。confidence 为 actual 时，
+   * used_tokens 与它的比值就是该模型下一次估算的换算系数；旧记录没有这个字段，不参与换算。
+   */
+  local_estimate_tokens: contextUsageTokenCount.optional(),
   components: contextUsageComponents,
   component_attribution: z.literal('normalized_local_estimate'),
   input_budget_tokens: contextUsageTokenCount.positive(),

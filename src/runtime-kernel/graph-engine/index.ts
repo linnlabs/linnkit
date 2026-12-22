@@ -15,6 +15,7 @@ export {
   PRIMARY_PROMPT_CAPACITY_ERROR_CODE,
   PrimaryPromptCapacityError,
 } from './definitions/primaryPromptCapacityError';
+export { readPromptUsageCoefficient } from './functions/promptUsageCalibration';
 export { readCheckpointContextUsage } from './functions/engineStateSnapshot';
 export { parseEngineCheckpoint } from './functions/parseEngineCheckpoint';
 export { isRuntimeFailureFact } from './functions/runtimeFailureFact';

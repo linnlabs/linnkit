@@ -12,7 +12,6 @@ import type {
   AiMessage,
   PromptUsageMeasurementPolicy,
   TokenRoute,
-  TokenUsageCalibrationSample,
   TokenUsageCalibrationTrace,
 } from '../../contracts';
 import type {
@@ -23,7 +22,6 @@ import type {
 import type { ContextTraceCollector } from './context-trace';
 import type { IContextProvider, RemoteTokenCountTrace } from './providers/base';
 import {
-  buildTokenUsageCalibrationState,
   calibratedTokenCount,
   createTokenCalibrationTrace,
 } from './token-calibration';
@@ -48,11 +46,8 @@ export interface ContextManagerBaseOptions<TConfig, TRegistry> {
   tokenCounter?: TokenCounterPort;
   tokenRoute?: TokenRoute;
   remoteCount?: AgentSpecTokenEstimationPolicy['remoteCount'];
-  tokenCalibration?: {
-    policy?: AgentSpecTokenEstimationPolicy['calibration'];
-    route?: TokenRoute;
-    samples?: readonly TokenUsageCalibrationSample[];
-  };
+  /** 最近一次真实用量与当时本地估算的比值；缺省时直接使用本地估算。 */
+  calibrationCoefficient?: number;
   imageInputEstimator?: LlmImageInputEstimatorPort;
 }
 
@@ -77,7 +72,7 @@ export abstract class ContextManagerBase<
   private readonly tokenCounter?: TokenCounterPort;
   private readonly tokenRoute?: TokenRoute;
   private readonly remoteCountPolicy?: AgentSpecTokenEstimationPolicy['remoteCount'];
-  private tokenCalibrationState: ReturnType<typeof buildTokenUsageCalibrationState>;
+  private readonly calibrationCoefficient?: number;
   private readonly validateConfigFn: (config: TConfig) => boolean;
   private readonly invalidConfigMessage: string;
   private readonly hasCustomTokenizer: boolean;
@@ -101,7 +96,7 @@ export abstract class ContextManagerBase<
     this.tokenCounter = options.tokenCounter;
     this.tokenRoute = options.tokenRoute;
     this.remoteCountPolicy = options.remoteCount;
-    this.tokenCalibrationState = buildTokenUsageCalibrationState(options.tokenCalibration ?? {});
+    this.calibrationCoefficient = options.calibrationCoefficient;
     this.imageInputEstimator = options.imageInputEstimator;
 
     if (!this.validateConfigFn(this.config)) {
@@ -125,11 +120,11 @@ export abstract class ContextManagerBase<
     message: AiMessage,
     record?: (message: AiMessage, local: number, calibrated: number) => void,
   ): number {
-    // 图片不参与文本校准，也不能从逐条上取整后的校准值反推本地值。
-    const text = this.tokenizer.estimateMessage(message, this.tokenizerModelId);
-    const images = this.estimateImageTokens(message);
-    const calibrated = calibratedTokenCount(text, this.tokenCalibrationState) + images;
-    record?.(message, text + images, calibrated);
+    // 系数按整个 Prompt（含图片）算出，图片也一起换算；逐条上取整后的值不能反推本地值。
+    const local = this.tokenizer.estimateMessage(message, this.tokenizerModelId)
+      + this.estimateImageTokens(message);
+    const calibrated = calibratedTokenCount(local, this.calibrationCoefficient);
+    record?.(message, local, calibrated);
     return calibrated;
   }
 
@@ -143,17 +138,18 @@ export abstract class ContextManagerBase<
 
   protected estimateTextTokens(text: string): number {
     const localEstimateTokens = this.tokenizer.estimateText(text, this.tokenizerModelId);
-    return calibratedTokenCount(localEstimateTokens, this.tokenCalibrationState);
+    return calibratedTokenCount(localEstimateTokens, this.calibrationCoefficient);
   }
 
   protected estimateTokensWithCalibrationTrace(message: AiMessage): {
     tokens: number;
     calibrationTrace: TokenUsageCalibrationTrace;
   } {
-    const localEstimateTokens = this.tokenizer.estimateMessage(message, this.tokenizerModelId);
-    const calibrationTrace = createTokenCalibrationTrace(localEstimateTokens, this.tokenCalibrationState);
+    const localEstimateTokens = this.tokenizer.estimateMessage(message, this.tokenizerModelId)
+      + this.estimateImageTokens(message);
+    const calibrationTrace = createTokenCalibrationTrace(localEstimateTokens, this.calibrationCoefficient);
     return {
-      tokens: calibrationTrace.calibratedEstimateTokens + this.estimateImageTokens(message),
+      tokens: calibrationTrace.calibratedEstimateTokens,
       calibrationTrace,
     };
   }
@@ -167,11 +163,11 @@ export abstract class ContextManagerBase<
   }
 
   protected getTokenCalibrationTrace(): TokenUsageCalibrationTrace {
-    return createTokenCalibrationTrace(0, this.tokenCalibrationState);
+    return createTokenCalibrationTrace(0, this.calibrationCoefficient);
   }
 
   protected getTokenRoute(): TokenRoute | undefined {
-    return this.tokenRoute ?? this.tokenCalibrationState.route;
+    return this.tokenRoute;
   }
 
   protected getPromptUsageMeasurementPolicy(): PromptUsageMeasurementPolicy {
@@ -181,8 +177,8 @@ export abstract class ContextManagerBase<
       remote_count_enabled: this.remoteCountPolicy?.enabled === true,
       remote_count_failure_behavior:
         this.remoteCountPolicy?.failureBehavior ?? 'use-local-estimate',
-      ...(this.tokenCalibrationState.coefficient !== undefined
-        ? { calibration_coefficient: this.tokenCalibrationState.coefficient }
+      ...(this.calibrationCoefficient !== undefined
+        ? { calibration_coefficient: this.calibrationCoefficient }
         : {}),
     };
   }
@@ -334,9 +330,5 @@ export abstract class ContextManagerBase<
    */
   updateTokenizerModelId(modelId: string | undefined): void {
     this.tokenizerModelId = modelId;
-  }
-
-  updateTokenCalibration(input: ContextManagerBaseOptions<TConfig, TRegistry>['tokenCalibration']): void {
-    this.tokenCalibrationState = buildTokenUsageCalibrationState(input ?? {});
   }
 }

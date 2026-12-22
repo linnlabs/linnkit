@@ -4,7 +4,6 @@ import {
   AiMessage,
   type AgentSpecTokenEstimationPolicy,
   type TokenRoute,
-  type TokenUsageCalibrationSample,
   ToolCallIdSchema,
 } from '../../../../../contracts';
 import type { TokenCounterPort, TokenizerPort } from '../../../../../ports';
@@ -56,24 +55,14 @@ function createManagerWithWorkingMemory(): AgentContextManager {
   });
 }
 
-function createManagerWithCalibration(input: {
-  route?: TokenRoute;
-  samples?: readonly TokenUsageCalibrationSample[];
-  policy?: AgentSpecTokenEstimationPolicy['calibration'];
-  tokenizer?: TokenizerPort;
-}): AgentContextManager {
+function createManagerWithCalibration(calibrationCoefficient?: number): AgentContextManager {
   const registry = new ContextProviderRegistry();
   registry.register(new AgentCoreContextProvider());
   return new AgentContextManager({
     debugMode: false,
     providerRegistry: registry,
-    tokenizer: input.tokenizer,
-    tokenizerModelId: input.route?.modelId,
-    tokenCalibration: {
-      policy: input.policy,
-      route: input.route,
-      samples: input.samples,
-    },
+    tokenizer: fixedTokenizer,
+    calibrationCoefficient,
   });
 }
 
@@ -110,32 +99,10 @@ const remoteCountRoute: TokenRoute = {
   },
 };
 
-const otherRoute: TokenRoute = {
-  capabilityId: 'zai',
-  baseURL: 'https://api.z.ai',
-  modelId: 'glm-direct',
-  endpointModelId: 'glm-4.5',
-};
-
 const fixedTokenizer: TokenizerPort = {
   estimateText: () => 5,
   estimateMessage: () => 10,
 };
-
-function calibrationSample(
-  sampleRoute: TokenRoute,
-  id: string,
-  actualInputTokens: number
-): TokenUsageCalibrationSample {
-  return {
-    route: sampleRoute,
-    localEstimateTokens: 10,
-    actualInputTokens,
-    source: 'test-fixture',
-    confidence: 'actual',
-    ledgerEntryId: id,
-  };
-}
 
 describe('AgentContextManager ContextTrace', () => {
   it('对 Provider 改写后的每条消息只计量一次，按条校准并保留决策前的追踪', async () => {
@@ -165,9 +132,7 @@ describe('AgentContextManager ContextTrace', () => {
           return value.length;
         },
       },
-      tokenCalibration: {
-        route, policy: { enabled: true, minSamples: 1 }, samples: [calibrationSample(route, 'first', 15)],
-      },
+      calibrationCoefficient: 1.5,
     });
     const history = [message('old', 'assistant', 'final_answer', 'past', 1),
       message('latest', 'user', 'user_input', 'question', 2)];
@@ -381,54 +346,15 @@ describe('AgentContextManager ContextTrace', () => {
     }
   });
 
-  it('token usage 回灌默认关闭时不改变本地估算', async () => {
-    const manager = createManagerWithCalibration({
-      route,
-      tokenizer: fixedTokenizer,
-      samples: [
-        calibrationSample(route, 'ledger_1', 20),
-        calibrationSample(route, 'ledger_2', 20),
-        calibrationSample(route, 'ledger_3', 20),
-      ],
-    });
-
-    const result = await manager.buildContextFromPreprocessedMessages(
-      { promptKey: 'default', query: '当前问题' },
-      [
-        message('system_1', 'system', 'system_prompt', '系统提示', 1),
-        message('user_1', 'user', 'user_input', '当前问题', 2),
-      ],
-      1000
-    );
-
-    expect(result.tokenUsage.used).toBe(20);
-    expect(result.tokenUsage.source).toBe('local-estimate');
-    expect(result.tokenUsage.confidence).toBe('estimate');
-    expect(result.contextTrace).toBeUndefined();
-  });
-
-  it('开启回灌但 route 样本不足时不应用校准，并在 trace 中说明原因', async () => {
+  it.each([
+    { name: '没有真实用量时直接使用本地估算', coefficient: undefined, perMessage: 10, applied: false },
+    { name: '真实用量更多时放大', coefficient: 2, perMessage: 20, applied: true },
+    { name: '真实用量更少时缩小', coefficient: 0.8, perMessage: 8, applied: true },
+  ])('$name，预算、构建估算与 trace 用同一口径', async ({ coefficient, perMessage, applied }) => {
     const effectivePolicy = defineContextPolicy({
-      tokenEstimation: {
-        calibration: {
-          enabled: true,
-          minSamples: 2,
-        },
-      },
-      contextTrace: {
-        enabled: true,
-      },
+      contextTrace: { enabled: true, includeTokenBreakdown: true },
     });
-    const manager = createManagerWithCalibration({
-      route,
-      tokenizer: fixedTokenizer,
-      policy: effectivePolicy.tokenEstimation?.calibration,
-      samples: [
-        calibrationSample(otherRoute, 'ledger_other', 50),
-        calibrationSample(route, 'ledger_1', 20),
-      ],
-    });
-
+    const manager = createManagerWithCalibration(coefficient);
     const result = await manager.buildContextFromPreprocessedMessages(
       { promptKey: 'default', query: '当前问题' },
       [
@@ -436,216 +362,28 @@ describe('AgentContextManager ContextTrace', () => {
         message('user_1', 'user', 'user_input', '当前问题', 2),
       ],
       1000,
-      {
-        policy: effectivePolicy.contextTrace,
-        effectiveContextPolicy: effectivePolicy,
-      }
+      { policy: effectivePolicy.contextTrace, effectiveContextPolicy: effectivePolicy },
     );
 
-    expect(result.tokenUsage.used).toBe(20);
-    expect(result.contextTrace?.tokenCalibration).toMatchObject({
-      enabled: true,
-      applied: false,
-      route,
-      sampleCount: 1,
-      minSamples: 2,
-      sampleLedgerEntryIds: ['ledger_1'],
+    expect(result.tokenUsage).toMatchObject({
+      used: perMessage * 2, source: 'local-estimate', confidence: 'estimate',
     });
-  });
-
-  it('只用同 route actual 样本校准上下文预算，并把系数写入 ContextTrace', async () => {
-    const effectivePolicy = defineContextPolicy({
-      tokenEstimation: {
-        calibration: {
-          enabled: true,
-          minSamples: 2,
-        },
-      },
-      contextTrace: {
-        enabled: true,
-        includeTokenBreakdown: true,
-      },
-    });
-    const manager = createManagerWithCalibration({
-      route,
-      tokenizer: fixedTokenizer,
-      policy: effectivePolicy.tokenEstimation?.calibration,
-      samples: [
-        calibrationSample(route, 'ledger_1', 20),
-        calibrationSample(route, 'ledger_2', 20),
-        calibrationSample(otherRoute, 'ledger_other', 50),
-      ],
-    });
-
-    const result = await manager.buildContextFromPreprocessedMessages(
-      { promptKey: 'default', query: '当前问题' },
-      [
-        message('system_1', 'system', 'system_prompt', '系统提示', 1),
-        message('user_1', 'user', 'user_input', '当前问题', 2),
-      ],
-      1000,
-      {
-        policy: effectivePolicy.contextTrace,
-        effectiveContextPolicy: effectivePolicy,
-      }
-    );
-
-    expect(result.tokenUsage.used).toBe(40);
-    expect(result.contextTrace?.tokenCalibration).toMatchObject({
-      enabled: true,
-      applied: true,
-      route,
-      sampleCount: 2,
-      coefficient: 2,
-      sampleLedgerEntryIds: ['ledger_1', 'ledger_2'],
-    });
-    expect(result.contextTrace?.events).toEqual(
-      expect.arrayContaining([
-        expect.objectContaining({
-          kind: 'message-decision',
-          messageId: 'system_1',
-          tokens: 20,
-          tokenCalibration: expect.objectContaining({
-            applied: true,
-            localEstimateTokens: 10,
-            calibratedEstimateTokens: 20,
-            deltaTokens: 10,
-          }),
-        }),
-      ])
-    );
-  });
-
-  it('构建结果暴露未校准 local estimate 与校准后 estimate，供 host 配对 actual usage', async () => {
-    const effectivePolicy = defineContextPolicy({
-      tokenEstimation: {
-        calibration: {
-          enabled: true,
-          minSamples: 2,
-        },
-      },
-      contextTrace: {
-        enabled: true,
-      },
-    });
-    const manager = createManagerWithCalibration({
-      route,
-      tokenizer: fixedTokenizer,
-      policy: effectivePolicy.tokenEstimation?.calibration,
-      samples: [calibrationSample(route, 'ledger_1', 20), calibrationSample(route, 'ledger_2', 20)],
-    });
-
-    const result = await manager.buildContextFromPreprocessedMessages(
-      { promptKey: 'default', query: '当前问题' },
-      [
-        message('system_1', 'system', 'system_prompt', '系统提示', 1),
-        message('user_1', 'user', 'user_input', '当前问题', 2),
-      ],
-      1000,
-      {
-        policy: effectivePolicy.contextTrace,
-        effectiveContextPolicy: effectivePolicy,
-      }
-    );
-
     expect(result.tokenEstimate).toEqual({
-      route,
       localEstimateTokens: 20,
-      calibratedEstimateTokens: 40,
-      finalTokens: 40,
+      calibratedEstimateTokens: perMessage * 2,
+      finalTokens: perMessage * 2,
       source: 'local-estimate',
       confidence: 'estimate',
     });
-  });
-
-  it('minCoefficient 默认不低于 1，避免噪声样本把预算压低', async () => {
-    const effectivePolicy = defineContextPolicy({
-      tokenEstimation: {
-        calibration: {
-          enabled: true,
-          minSamples: 2,
-        },
-      },
-      contextTrace: {
-        enabled: true,
-      },
-    });
-    const manager = createManagerWithCalibration({
-      route,
-      tokenizer: fixedTokenizer,
-      policy: effectivePolicy.tokenEstimation?.calibration,
-      samples: [calibrationSample(route, 'ledger_1', 4), calibrationSample(route, 'ledger_2', 4)],
-    });
-
-    const result = await manager.buildContextFromPreprocessedMessages(
-      { promptKey: 'default', query: '当前问题' },
-      [
-        message('system_1', 'system', 'system_prompt', '系统提示', 1),
-        message('user_1', 'user', 'user_input', '当前问题', 2),
-      ],
-      1000,
-      {
-        policy: effectivePolicy.contextTrace,
-        effectiveContextPolicy: effectivePolicy,
-      }
-    );
-
-    expect(result.contextTrace?.tokenCalibration).toMatchObject({
-      applied: true,
-      coefficient: 1,
-      minCoefficient: 1,
-      maxCoefficient: 4,
-    });
-    expect(result.tokenEstimate).toMatchObject({
-      localEstimateTokens: 20,
-      calibratedEstimateTokens: 20,
-      finalTokens: 20,
-    });
-  });
-
-  it('允许显式 minCoefficient 低于 1，用于真实需要缩小估算的 route', async () => {
-    const effectivePolicy = defineContextPolicy({
-      tokenEstimation: {
-        calibration: {
-          enabled: true,
-          minSamples: 2,
-          minCoefficient: 0.1,
-        },
-      },
-      contextTrace: {
-        enabled: true,
-      },
-    });
-    const manager = createManagerWithCalibration({
-      route,
-      tokenizer: fixedTokenizer,
-      policy: effectivePolicy.tokenEstimation?.calibration,
-      samples: [calibrationSample(route, 'ledger_1', 4), calibrationSample(route, 'ledger_2', 4)],
-    });
-
-    const result = await manager.buildContextFromPreprocessedMessages(
-      { promptKey: 'default', query: '当前问题' },
-      [
-        message('system_1', 'system', 'system_prompt', '系统提示', 1),
-        message('user_1', 'user', 'user_input', '当前问题', 2),
-      ],
-      1000,
-      {
-        policy: effectivePolicy.contextTrace,
-        effectiveContextPolicy: effectivePolicy,
-      }
-    );
-
-    expect(result.contextTrace?.tokenCalibration).toMatchObject({
-      applied: true,
-      coefficient: 0.4,
-      minCoefficient: 0.1,
-    });
-    expect(result.tokenEstimate).toMatchObject({
-      localEstimateTokens: 20,
-      calibratedEstimateTokens: 8,
-      finalTokens: 8,
-    });
+    expect(result.contextTrace?.tokenCalibration).toMatchObject({ applied });
+    expect(result.contextTrace?.events).toContainEqual(expect.objectContaining({
+      kind: 'message-decision',
+      messageId: 'system_1',
+      tokens: perMessage,
+      tokenCalibration: expect.objectContaining({
+        applied, localEstimateTokens: 10, calibratedEstimateTokens: perMessage, deltaTokens: perMessage - 10,
+      }),
+    }));
   });
 
   it('remote count 默认关闭时不调用 TokenCounterPort，保持本地估算', async () => {

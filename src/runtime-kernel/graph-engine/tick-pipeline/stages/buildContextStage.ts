@@ -21,6 +21,7 @@ export function createBuildContextStage(
       'history',
       'modelId',
       'toolDefinitionTokens',
+      'calibrationCoefficient',
       'llmOptions',
       'signal',
       'telemetry',
@@ -50,6 +51,7 @@ export function createBuildContextStage(
         history: ctx.history,
         modelId: ctx.modelId,
         toolDefinitionTokens: ctx.toolDefinitionTokens,
+        calibrationCoefficient: ctx.calibrationCoefficient,
         signal: ctx.signal,
       });
 

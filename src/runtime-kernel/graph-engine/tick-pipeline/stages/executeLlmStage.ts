@@ -11,6 +11,7 @@ import type { PromptUsageMeasurer } from '../../orchestration/measurePromptUsage
 import type { ModelCatalogLike } from '../../../llm/modelCatalog';
 import { evaluateFallbackPromptCapacity } from '../../../llm/functions/evaluateFallbackPromptCapacity';
 import { estimatePromptUsageComponentWeights } from '../../functions/promptUsageComponents';
+import { settlePromptUsage } from '../../functions/promptUsageCalibration';
 import { evaluatePrimaryPromptCapacity } from '../../functions/evaluatePrimaryPromptCapacity';
 import { PrimaryPromptCapacityError } from '../../definitions/primaryPromptCapacityError';
 import { resolveFallbackPromptBudget } from '../../functions/resolveFallbackPromptBudget';
@@ -184,7 +185,10 @@ export function createExecuteLlmStage(dependencies: ExecuteLlmStageDependencies)
         llmCallStartedAt,
         llmResp,
         llmCallDurationMs,
-        contextUsage,
+        contextUsage: contextUsage && settlePromptUsage(
+          contextUsage,
+          typeof llmResp === 'object' ? llmResp.canonicalUsage : undefined,
+        ),
       };
     },
   });

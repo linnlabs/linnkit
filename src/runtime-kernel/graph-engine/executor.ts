@@ -139,6 +139,7 @@ export class GraphAgentExecutor {
       signal: input.signal,
       forceFinalAnswer: input.forceFinalAnswer === true,
       executorLocal: input.executorLocal,
+      latestContextUsage: input.latestContextUsage,
       summarizationCallbacks: input.summarizationCallbacks,
       runtimeEventCommitPort: input.runtimeEventCommitPort,
       modelId: '',

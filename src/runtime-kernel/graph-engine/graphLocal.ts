@@ -7,7 +7,8 @@ import type {
   RuntimeEventSink,
   RuntimeFailureFactSink,
 } from './types';
-import type { RuntimeEvent } from '../../contracts';
+import type { ContextUsageSnapshot, RuntimeEvent } from '../../contracts';
+import { readCheckpointContextUsage } from './functions/engineStateSnapshot';
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return !!value && typeof value === 'object' && !Array.isArray(value);
@@ -66,6 +67,8 @@ export interface GraphAgentLocalView {
   runtimeEventCommitPort?: RuntimeEventCommitPort;
   runtimeFailureFactSink?: RuntimeFailureFactSink;
   executorLocal?: ExecutorLocalState;
+  /** 本次 run 内最近一次成功 Prompt 的占用；恢复执行时来自 checkpoint。 */
+  contextUsage?: ContextUsageSnapshot;
   answerId?: string;
   chunkSeq: number;
   signal?: AbortSignal;
@@ -97,6 +100,7 @@ export function readGraphAgentLocal(local: EngineLocalState | undefined): GraphA
       ? source.runtimeFailureFactSink
       : undefined,
     executorLocal: isExecutorLocalState(source.executorLocal) ? source.executorLocal : undefined,
+    contextUsage: readCheckpointContextUsage(source),
     answerId,
     chunkSeq,
     signal: source.signal instanceof AbortSignal ? source.signal : undefined,

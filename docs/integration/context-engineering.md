@@ -490,10 +490,9 @@ Host 仍必须让 `assistant_part_end.text` 与该 part 已发送的 `thought_de
 | `tokenEstimation.encoding` | `'cl100k_base'` | 估算用的 tiktoken encoding 名 | ✅ AgentSpec + runtime |
 | `tokenEstimation.avgCharsPerToken` | `2.0` | tiktoken 不可用或未配置 encoding 时的字符/token 兜底比 | ✅ AgentSpec + runtime |
 | `tokenEstimation.toolCallOverhead` | `50` | 工具调用本身的额外开销估算 | ✅ AgentSpec + runtime |
-| `tokenEstimation.calibration` | 默认关闭 | 用上一轮 actual usage 样本校准本地估算 | ✅ AgentSpec + runtime |
 | `tokenEstimation.remoteCount` | 默认关闭 | final messages 确定后调用 provider/gateway preflight count | ✅ AgentSpec + runtime |
 
-完整 token 口径地图见 [`token-management.md`](./token-management.md)：那里专门说明预算估算、remote count、provider usage、component ledger 与 cost/calibration 的区别。
+完整 token 口径地图见 [`token-management.md`](./token-management.md)：那里专门说明预算估算、remote count、provider usage、component ledger 与 cost 的区别，以及本地估算如何按真实用量换算。
 
 #### 9.1.1 压缩后的最大预算一览
 
@@ -688,7 +687,7 @@ contextPolicy: {
 - `message-decision` 事件：每条候选消息的 `keep/drop` 结果、阶段、token、原因；`includeMessageIds=false` 时不会带 message id。
 - `remoteTokenCount`：如果启用 remote count，这里记录是否尝试、是否应用、provider/gateway 返回多少 token、与本地估算差多少。
 - `tokenComponents`：按 system/user/assistant/tool/fence/history-summary 等组件聚合的本地估算分项，用于面板和账本；它不是 provider actual usage。
-- `tokenCalibration`：本轮是否应用了校准系数、样本数量、系数和 delta。
+- `tokenCalibration`：本轮是否按最近一次真实用量换算、系数和 delta。
 - `overflowed`：trace 事件超过 `maxTraceEvents` 时为 `true`，防止观测数据反过来膨胀。
 - GraphExecutor 会把 `contextTrace` 从 context builder 透传到 context audit record；runtime-kernel 只按 `unknown` 透传，不反向依赖 context-manager 类型。
 

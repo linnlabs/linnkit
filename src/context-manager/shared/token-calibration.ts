@@ -1,152 +1,28 @@
-import type {
-  AgentSpecTokenEstimationPolicy,
-  TokenRoute,
-  TokenUsageCalibrationSample,
-  TokenUsageCalibrationTrace,
-} from '../../contracts';
-
-interface TokenUsageCalibrationState {
-  enabled: boolean;
-  route?: TokenRoute;
-  sampleCount: number;
-  coefficient?: number;
-  minSamples: number;
-  minCoefficient: number;
-  maxCoefficient: number;
-  sampleLedgerEntryIds?: string[];
-}
-
-interface BuildTokenUsageCalibrationInput {
-  policy?: AgentSpecTokenEstimationPolicy['calibration'];
-  route?: TokenRoute;
-  samples?: readonly TokenUsageCalibrationSample[];
-}
-
-const DEFAULT_MIN_SAMPLES = 3;
-const DEFAULT_MIN_COEFFICIENT = 1;
-const DEFAULT_MAX_COEFFICIENT = 4;
-
-/**
- * 从 actual usage 样本计算上下文预算校准系数。
- *
- * 中文备注：校准只修正本地估算偏差，不改变 contextPolicy.budget；
- * 样本必须已经按 route 带上真实输入占用，避免把中转路由和官方路由混在一起。
- */
-export function buildTokenUsageCalibrationState(
-  input: BuildTokenUsageCalibrationInput,
-): TokenUsageCalibrationState {
-  const enabled = input.policy?.enabled === true;
-  // 构造校准状态时统一补齐策略值，逐消息追踪无需再判空或展开临时对象。
-  const minSamples = input.policy?.minSamples ?? DEFAULT_MIN_SAMPLES;
-  const minCoefficient = input.policy?.minCoefficient ?? DEFAULT_MIN_COEFFICIENT;
-  const maxCoefficient = input.policy?.maxCoefficient ?? DEFAULT_MAX_COEFFICIENT;
-
-  const route = input.route;
-
-  if (!enabled || !route) {
-    return {
-      enabled,
-      route,
-      sampleCount: 0,
-      minSamples,
-      minCoefficient,
-      maxCoefficient,
-    };
-  }
-
-  const matchingSamples = (input.samples ?? []).filter(sample => (
-    sample.confidence === 'actual' &&
-    sample.localEstimateTokens > 0 &&
-    sample.actualInputTokens > 0 &&
-    routeEquals(sample.route, route)
-  ));
-
-  if (matchingSamples.length < minSamples) {
-    return {
-      enabled,
-      route,
-      sampleCount: matchingSamples.length,
-      minSamples,
-      minCoefficient,
-      maxCoefficient,
-      sampleLedgerEntryIds: collectLedgerEntryIds(matchingSamples),
-    };
-  }
-
-  const localTotal = matchingSamples.reduce((total, sample) => total + sample.localEstimateTokens, 0);
-  const actualTotal = matchingSamples.reduce((total, sample) => total + sample.actualInputTokens, 0);
-  const coefficient = clampCoefficient(actualTotal / localTotal, minCoefficient, maxCoefficient);
-
-  return {
-    enabled,
-    route,
-    sampleCount: matchingSamples.length,
-    coefficient,
-    minSamples,
-    minCoefficient,
-    maxCoefficient,
-    sampleLedgerEntryIds: collectLedgerEntryIds(matchingSamples),
-  };
-}
-
-// 只求数值时不构造逐条校准追踪，仍按相同的逐条上取整规则计算。
-export function calibratedTokenCount(localEstimateTokens: number, state: TokenUsageCalibrationState): number {
-  return state.enabled && state.coefficient !== undefined
-    ? Math.ceil(localEstimateTokens * state.coefficient)
-    : localEstimateTokens;
-}
+import type { TokenUsageCalibrationTrace } from '../../contracts';
 
 type MessageCalibrationTrace = TokenUsageCalibrationTrace & { calibratedEstimateTokens: number };
 
+/**
+ * 按最近一次真实用量换算本地估算。没有系数时原样返回。
+ *
+ * 中文备注：裁剪、压缩计划和最终 Prompt 计量必须用同一口径，否则会先被静默裁剪，才轮到压缩。
+ */
+export function calibratedTokenCount(localEstimateTokens: number, coefficient: number | undefined): number {
+  return coefficient === undefined ? localEstimateTokens : Math.ceil(localEstimateTokens * coefficient);
+}
+
 export function createTokenCalibrationTrace(
   localEstimateTokens: number,
-  state: TokenUsageCalibrationState,
+  coefficient: number | undefined,
 ): MessageCalibrationTrace {
-  const shouldApply = state.enabled && state.coefficient !== undefined;
-  const calibratedEstimateTokens = calibratedTokenCount(localEstimateTokens, state);
-
+  const calibratedEstimateTokens = calibratedTokenCount(localEstimateTokens, coefficient);
   // 每条消息各有自己的追踪值，不能把同一份对象暴露给多个可改写状态的 Provider。
-  // 直接构造共同字段，避免对每条消息展开多个临时对象。缺少的可选字段仍然省略。
   const trace: MessageCalibrationTrace = {
-    enabled: state.enabled,
-    applied: shouldApply,
-    sampleCount: state.sampleCount,
-    minSamples: state.minSamples,
-    minCoefficient: state.minCoefficient,
-    maxCoefficient: state.maxCoefficient,
+    applied: coefficient !== undefined,
     localEstimateTokens,
     calibratedEstimateTokens,
     deltaTokens: calibratedEstimateTokens - localEstimateTokens,
   };
-  if (state.route) trace.route = state.route;
-  if (state.coefficient !== undefined) trace.coefficient = state.coefficient;
-  if (state.sampleLedgerEntryIds?.length) trace.sampleLedgerEntryIds = state.sampleLedgerEntryIds;
+  if (coefficient !== undefined) trace.coefficient = coefficient;
   return trace;
-}
-
-function clampCoefficient(value: number, min: number, max: number): number {
-  return Math.min(Math.max(value, min), max);
-}
-
-export function actualInputTokensForCalibration(input: {
-  inputTokens: number;
-  cacheReadTokens?: number;
-  cacheWriteTokens?: number;
-}): number {
-  return input.inputTokens + (input.cacheReadTokens ?? 0) + (input.cacheWriteTokens ?? 0);
-}
-
-function routeEquals(left: TokenRoute, right: TokenRoute): boolean {
-  return (
-    left.capabilityId === right.capabilityId &&
-    left.baseURL === right.baseURL &&
-    left.modelId === right.modelId &&
-    left.endpointModelId === right.endpointModelId
-  );
-}
-
-function collectLedgerEntryIds(samples: readonly TokenUsageCalibrationSample[]): string[] {
-  return samples
-    .map(sample => sample.ledgerEntryId)
-    .filter((id): id is string => id !== undefined);
 }

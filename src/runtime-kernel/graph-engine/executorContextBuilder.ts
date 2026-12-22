@@ -32,8 +32,10 @@ export interface GraphExecutorContextBuildInput {
   request: AgentInvocationRequest;
   history: RuntimeEvent[];
   modelId: string;
-  /** `prepare_call` 对最终 tools/control 的本地估算，Context Builder 必须先从输入预算扣除。 */
+  /** `prepare_call` 对最终 tools/control 的估算（已按系数换算），Context Builder 必须先从输入预算扣除。 */
   toolDefinitionTokens: number;
+  /** 同一模型最近一次真实用量与本地估算的比值；必须转交 Context Manager，裁剪与最终计量才是同一口径。 */
+  calibrationCoefficient?: number;
   /** 转交给 Context Manager 可推迟候选选择。未转交时仍使用 build 返回的候选。 */
   deferContextCompaction?: DeferContextCompaction;
   signal?: AbortSignal;

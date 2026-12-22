@@ -57,7 +57,6 @@ export function createPromptUsageMeasurer(
       + weights.toolDefinitionTokens;
     const calibratedLocalTotal = applyCalibration(
       rawLocalTotal,
-      imageInputTokens,
       measurementPolicy.calibration_coefficient,
     );
     const remoteResult = await countRemoteIfEnabled({
@@ -85,6 +84,7 @@ export function createPromptUsageMeasurer(
         ? { served_model_id: input.servedModelId }
         : {}),
       used_tokens: usedTokens,
+      local_estimate_tokens: rawLocalTotal,
       components,
       component_attribution: 'normalized_local_estimate',
       input_budget_tokens: input.promptBudget.inputBudgetTokens,
@@ -107,7 +107,7 @@ function resolveMeasurementPolicy(
     ...(tokenRoute ? { token_route: tokenRoute } : {}),
     remote_count_enabled: input.measurementPolicy.remote_count_enabled,
     remote_count_failure_behavior: input.measurementPolicy.remote_count_failure_behavior,
-    // 校准样本严格按 route 隔离；fallback 不能复用 primary route 的系数。
+    // 系数只对产生它的模型有效；fallback 不能复用主模型的系数。
   };
 }
 
@@ -145,10 +145,7 @@ async function countRemoteIfEnabled(input: {
 
 function applyCalibration(
   rawLocalTotal: number,
-  imageInputTokens: number,
   coefficient: number | undefined,
 ): number {
-  if (coefficient === undefined) return rawLocalTotal;
-  const textAndToolTokens = rawLocalTotal - imageInputTokens;
-  return Math.ceil(textAndToolTokens * coefficient) + imageInputTokens;
+  return coefficient === undefined ? rawLocalTotal : Math.ceil(rawLocalTotal * coefficient);
 }

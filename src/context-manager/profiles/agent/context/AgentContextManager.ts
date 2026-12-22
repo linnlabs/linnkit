@@ -163,10 +163,7 @@ export class AgentContextManager extends ContextManagerBase<
       AgentContextBuilderConfig,
       ContextProviderRegistry
     >['remoteCount'];
-    tokenCalibration?: ContextManagerBaseOptions<
-      AgentContextBuilderConfig,
-      ContextProviderRegistry
-    >['tokenCalibration'];
+    calibrationCoefficient?: number;
     imageInputEstimator?: LlmImageInputEstimatorPort;
   } = {}) {
     super(options as ContextManagerBaseOptions<

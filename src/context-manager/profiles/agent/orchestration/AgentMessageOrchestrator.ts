@@ -27,7 +27,6 @@ import type {
   HistorySummaryEvent,
   RuntimeEvent,
   TokenRoute,
-  TokenUsageCalibrationSample,
 } from '../../../../contracts';
 import {
   validateContextCompactionRebuild,
@@ -81,14 +80,6 @@ export interface AgentOrchestratorOptions {
     contextPolicy: AgentSpecContextPolicy | undefined;
     contextBuilderConfig: Partial<AgentContextBuilderConfig>;
   }) => ContextProviderRegistry;
-  resolveTokenCalibration?: (params: {
-    request: AgentProfileRequest;
-    modelId: string;
-    contextPolicy: AgentSpecContextPolicy | undefined;
-  }) => {
-    route?: TokenRoute;
-    samples?: readonly TokenUsageCalibrationSample[];
-  } | undefined;
   taskResolver: AgentTaskResolver;
   providerRegistry: ContextProviderRegistry;
   fenceRegistry?: FenceRegistry;
@@ -149,10 +140,6 @@ type AgentRemoteCountPolicy = ContextManagerBaseOptions<
   AgentContextBuilderConfig,
   ContextProviderRegistry
 >['remoteCount'];
-type AgentTokenCalibrationOptions = ContextManagerBaseOptions<
-  AgentContextBuilderConfig,
-  ContextProviderRegistry
->['tokenCalibration'];
 
 export class AgentMessageOrchestrator {
   private baseAgentContextManager: AgentContextManager;
@@ -189,7 +176,7 @@ export class AgentMessageOrchestrator {
     tokenCounter?: TokenCounterPort;
     tokenRoute?: TokenRoute;
     remoteCount?: AgentRemoteCountPolicy;
-    tokenCalibration?: AgentTokenCalibrationOptions;
+    calibrationCoefficient?: number;
     imageInputEstimator?: LlmImageInputEstimatorPort;
   }): AgentContextManager {
     const managerOptions: AgentContextManagerOptions = options;
@@ -226,7 +213,8 @@ export class AgentMessageOrchestrator {
     request: AgentProfileRequest,
     contextPolicy: AgentSpecContextPolicy | undefined,
     limits?: Pick<ResolveEffectivePromptBudgetInput,
-      'modelContextWindowTokens' | 'modelMaxOutputTokens' | 'toolDefinitionTokens'>,
+      'modelContextWindowTokens' | 'modelMaxOutputTokens' | 'toolDefinitionTokens'>
+      & { calibrationCoefficient?: number },
   ): RequestContextAssembly {
     // 先用 sparse policy 与 prepared route 解析唯一预算，再投影技术配置。
     // 否则小窗口 policy 会先与 constructor 的旧响应默认值组合，尚未构建就被误拒绝。
@@ -251,16 +239,11 @@ export class AgentMessageOrchestrator {
       contextBuilderConfig,
     }) ?? this.options.providerRegistry;
     const modelId = this.resolvePreprocessorModel(request);
-    const tokenCalibration = this.options.resolveTokenCalibration?.({
-      request,
-      modelId,
-      contextPolicy,
-    });
     const tokenRoute = this.options.resolveTokenRoute?.({
       request,
       modelId,
       contextPolicy,
-    }) ?? tokenCalibration?.route;
+    });
 
     const contextManager = this.createAgentContextManager({
       debugMode: this.options.processing.debugMode,
@@ -271,11 +254,7 @@ export class AgentMessageOrchestrator {
       tokenCounter: this.options.tokenCounter,
       tokenRoute,
       remoteCount: contextPolicy?.tokenEstimation?.remoteCount,
-      tokenCalibration: {
-        policy: contextPolicy?.tokenEstimation?.calibration,
-        route: tokenCalibration?.route,
-        samples: tokenCalibration?.samples,
-      },
+      calibrationCoefficient: limits?.calibrationCoefficient,
       imageInputEstimator: this.options.imageInputEstimator,
     });
 
@@ -296,6 +275,7 @@ export class AgentMessageOrchestrator {
         modelContextWindowTokens: number;
         modelMaxOutputTokens: number;
         toolDefinitionTokens: number;
+        calibrationCoefficient?: number;
       };
     }
   ): Promise<AgentProcessingResult> {
@@ -419,6 +399,7 @@ export class AgentMessageOrchestrator {
         modelContextWindowTokens: number;
         modelMaxOutputTokens: number;
         toolDefinitionTokens: number;
+        calibrationCoefficient?: number;
       };
     },
   ): Promise<AgentContextCompactionApplyResult> {

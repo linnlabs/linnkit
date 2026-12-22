@@ -134,6 +134,8 @@ describe('tick pipeline stage write contracts', () => {
     expectStageDeclaration(stage, {
       reads: [
         'request',
+        'history',
+        'latestContextUsage',
         'executorLocal',
         'forceFinalAnswer',
         'conversationId',
@@ -148,6 +150,7 @@ describe('tick pipeline stage write contracts', () => {
         'toolCallStreamingPolicies',
         'llmOptions',
         'toolDefinitionTokens',
+        'calibrationCoefficient',
       ],
     });
     const writes = await runAndExpectWrites(stage, ctx);
@@ -189,6 +192,7 @@ describe('tick pipeline stage write contracts', () => {
         'history',
         'modelId',
         'toolDefinitionTokens',
+        'calibrationCoefficient',
         'llmOptions',
         'signal',
         'telemetry',

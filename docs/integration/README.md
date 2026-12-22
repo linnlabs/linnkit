@@ -153,7 +153,7 @@ Memory fallback 补齐缺失依赖。需要接入多 agent、多 workspace 或�
 | Host 确定性发起工具并直入 ToolNode                                                          | [host-originated-tools.md](./host-originated-tools.md)                                                                      |
 | **Agent 注册与装配**（`AgentSpec` 静态蓝图 / `defineAgent` quickstart helper / 多 agent 协作）⭐     | [agent-registration-guide.md](./agent-registration-guide.md)                                                                |
 | **上下文工程总览**（模型 route 容量基线 + `contextPolicy` 行为/显式 cap + Prompt 快照闭环）⭐        | [context-engineering.md](./context-engineering.md)                                                                          |
-| **Token 管理口径**（预算估算 / remote count / provider usage / 账本 / calibration）                         | [token-management.md](./token-management.md)                                                                                |
+| **Token 管理口径**（预算估算 / remote count / provider usage / 账本 / 真实用量换算）                         | [token-management.md](./token-management.md)                                                                                |
 | **接 context engineering（fence 注册 + 注入）⭐ 一等接入面**                                       | [context-fences.md](./context-fences.md)                                                                                    |
 | 自定义 token 估算（`TokenizerPort` 替换默认 tokenizer · 0.8.0+）                                 | [token-management.md](./token-management.md) / [context-engineering.md §9.4](./context-engineering.md)                     |
 | 配置工具历史保留策略（per-pair / per-run / none；drop / compress）                              | [tool-history.md](./tool-history.md)                                                                                        |
@@ -191,7 +191,7 @@ Memory fallback 补齐缺失依赖。需要接入多 agent、多 workspace 或�
 5. [agent-registration-guide.md](./agent-registration-guide.md) ⭐ → **注册 Agent**：`AgentSpec` 静态蓝图 / `defineAgent` quickstart helper / 多 agent 协作
 6. [context-engineering.md](./context-engineering.md) ⭐ → **鸟瞰**：模型 route 与 Agent cap 如何形成有效预算、所有作用在 messages 上的机制是什么，以及如何用 policy trace 和成功 Prompt 快照解释最终 token 决策
 7. [context-fences.md](./context-fences.md) ⭐ → **实操**：fence 注册与注入是 linnkit 一等接入面
-8. [token-management.md](./token-management.md) → **口径**：预算估算、remote count、provider usage、账本与 calibration 分别是什么
+8. [token-management.md](./token-management.md) → **口径**：预算估算、remote count、provider usage、账本分别是什么，本地估算如何按真实用量换算
 9. 按需读单点接入文档
 
 **续作（按需）**：
