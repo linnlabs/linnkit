@@ -19,7 +19,7 @@ export type {
 // runtime 拖入 backend production bundle；具体版本是否在加载时抛错并不稳定，
 // 不能把上游包的偶然失败行为当成生产边界。
 // 必须通过显式子入口 `import * as testkit from 'linnkit/testkit'` 使用，且
-// 该子入口只能在 testkit/test 文件里被引用（由 `npm run lint:codename` 守护）。
+// 该子入口只能在 testkit/test 文件里被引用（由 __tests__/package.shell.test.ts 检查）。
 export {
   generateAuditEnvelopeId,
   generateRunId,

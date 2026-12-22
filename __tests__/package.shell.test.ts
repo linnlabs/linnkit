@@ -1,10 +1,12 @@
 import { readFile, readdir } from 'node:fs/promises';
 import { isBuiltin } from 'node:module';
-import { dirname, resolve } from 'node:path';
+import { dirname, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import ts from 'typescript';
 import { describe, expect, it } from 'vitest';
+
+import { packageEntries } from '../build/packageEntries';
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -33,6 +35,7 @@ async function readJson(relativePath: string): Promise<Record<string, unknown>> 
  *   6. (0.1.3 新增) src/ 里所有非 node-builtin / 非 alias / 非相对路径的 import 都必须在 package.json
  *     #dependencies 或 #peerDependencies 里声明 —— 防止 0.1.0~0.1.2 那种 tiktoken 既未 declare
  *     又未 external 导致被 inline + wasm 资源缺失的灾难重演。
+ *   7. 除 testkit 外的入口沿源码引用走到底，都碰不到 src/testkit 和 vitest。
  *
  * 任何破坏以上不变量的改动 = break，必须同步 CHANGELOG / integration docs。
  */
@@ -362,5 +365,28 @@ describe('packages/linnkit src third-party import reverse audit', () => {
       lines.push('     并同步加入 tsup.config.ts external 数组。');
       throw new Error(lines.join('\n'));
     }
+  });
+});
+
+describe('正式入口与测试代码隔离', () => {
+  it('除 testkit 外的入口不会牵连 src/testkit 或 vitest', () => {
+    const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+    const { config } = ts.readConfigFile(resolve(root, 'tsconfig.json'), ts.sys.readFile);
+    const { options } = ts.parseJsonConfigFileContent(config, ts.sys, root);
+    const { testkit: _testOnly, ...formalEntries } = packageEntries;
+
+    // 让编译器自己沿引用收集文件，只解析不做类型检查。只有类型的引用也会收进来，
+    // 这正是要的：它们会进声明文件，使用方没装 vitest 时同样会出错。
+    const program = ts.createProgram(
+      Object.values(formalEntries).map((entry) => resolve(root, entry)),
+      { ...options, types: [] },
+    );
+
+    // src/runtime-kernel/testkit 不在此列：它不依赖 vitest，本来就由 runtime-kernel 入口公开。
+    const leaked = program
+      .getSourceFiles()
+      .map((file) => relative(root, file.fileName))
+      .filter((file) => /^src\/testkit\/|node_modules\/(@vitest|vitest)\//.test(file));
+    expect(leaked, '正式入口牵连了测试代码，在 src 里搜 testkit 和 vitest 可找到引用处').toEqual([]);
   });
 });

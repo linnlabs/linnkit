@@ -11,7 +11,7 @@ import { packageEntries } from './build/packageEntries';
  *   ./runtime-kernel        → dist/runtime-kernel.{js,cjs,d.ts}     (Node-only 全展开)
  *   ./runtime-kernel/events → dist/runtime-kernel/events.{js,cjs,d.ts}  (browser-safe slim seam)
  *   ./context-manager       → dist/context-manager.{js,cjs,d.ts}
- *   ./testkit               → dist/testkit.{js,cjs,d.ts}            (test-only；AGENT-GUARD-10)
+ *   ./testkit               → dist/testkit.{js,cjs,d.ts}            (test-only；其他入口不得牵连它，见 package.shell.test.ts)
  *   ./quickstart            → dist/quickstart.{js,cjs,d.ts}         (demo host DX helper)
  *
  * 不变量（验证入口见 __tests__/package.*.test.ts）：

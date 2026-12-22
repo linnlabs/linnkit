@@ -16,9 +16,9 @@
 4. **不要把你自己的 provider/tool/adapter 反向塞回 linnkit**——linnkit 是你装的 npm 包，物理上塞不进去；逻辑上也不要试图通过 monkey patch 修改 linnkit 内部。
 5. **`promptKey` 在 ports 层是 opaque string**——linnkit 不认识你的产品菜单，也不会替你解析。
 6. **前端代码禁止 import `@linnlabs/linnkit/runtime-kernel`**（namespace 全展开入口，含 `node:async_hooks` / `crypto` 等 Node-only 子树）。前端只能从 `@linnlabs/linnkit/runtime-kernel/events` slim seam 取 events governance 纯函数。
-7. **生产代码禁止 import `@linnlabs/linnkit/testkit`**。`testkit` 顶层 `import { vi, expect } from 'vitest'`，会把 vitest runtime 拖进生产 bundle。如果你确实在 monorepo 里有 mixed 代码，请用打包阶段的 lint 规则守门。
+7. **生产代码禁止 import `@linnlabs/linnkit/testkit`**。`testkit` 顶层 `import { vi, expect } from 'vitest'`，会把 vitest runtime 拖进生产 bundle。如果你确实在 monorepo 里有 mixed 代码，请用你自己仓库打包阶段的 lint 规则守门。
 
-> 第 6 / 7 条来自早期打包事故：`@linnlabs/linnkit/testkit` 一旦从根入口被静态导入，esbuild/tsup 会把整棵 testkit 子树带进 backend production bundle，导致生产启动时加载测试运行时。公开版本用独立子入口和 package smoke 测试守住这条边界。
+> 第 6 / 7 条来自早期打包事故：`@linnlabs/linnkit/testkit` 一旦从根入口被静态导入，esbuild/tsup 会把整棵 testkit 子树带进 backend production bundle，导致生产启动时加载测试运行时。公开版本用独立子入口守住这条边界，`__tests__/package.shell.test.ts` 检查其他入口沿引用走到底都碰不到 `src/testkit` 和 `vitest`。
 
 ESM 子入口共用包内模块。同一份安装通过多个 ESM 入口使用相同的合同与运行时实现。发布与部署保留整个 dist 目录，分块文件名是构建细节。CommonJS 子入口仍可独立加载。浏览器依赖检查覆盖每个入口及其本地引用。
 

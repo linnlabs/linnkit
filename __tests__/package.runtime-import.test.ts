@@ -11,7 +11,7 @@
  *   2. browser-safe seam (runtime-kernel/events) 一直能 import
  *   3. 纯类型入口 (contracts / ports) 一直能 import
  *   4. testkit 的 ESM 入口可被 Vitest 4 在普通 Node 中解析，CJS 入口仍按 Vitest 合同拒绝；
- *      生产代码禁用 testkit 由 AGENT-GUARD-10 守护，不依赖上游包的偶然 import 行为
+ *      生产代码禁用 testkit 由 package.shell.test.ts 检查，不依赖上游包的偶然 import 行为
  *   5. dist 文件里 tiktoken 不能 inline，也不能随入口静态加载，只在首次精确计数时读取；
  *      并且 dist 不能含 tiktoken_bg.wasm 资源路径字符串
  *
@@ -211,7 +211,7 @@ describe('package.runtime-import — dist 子入口隔离 import 烟雾测试', 
     });
   });
 
-  describe('testkit 入口（AGENT-GUARD-10：生产代码禁止引用）', () => {
+  describe('testkit 入口（生产代码禁止引用）', () => {
     it('ESM 入口在普通 Node 中可解析，生产边界不依赖 Vitest 的隐式抛错', async () => {
       const result = await nodeImport('dist/testkit.js');
       expect(result.ok).toBe(true);
