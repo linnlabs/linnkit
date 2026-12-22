@@ -213,43 +213,6 @@ export class TokenCalculator {
     return typeof toolCallId === 'string' ? toolCallId : undefined;
   }
 
-  public static truncateTextByTokens(
-    text: string,
-    maxTokens: number,
-    encoding: string,
-    strategy: 'start' | 'end' | 'middle' = 'end',
-  ): string {
-    if (!text || maxTokens <= 0) return '';
-
-    const encoder = this.getEncoder(encoding);
-    const tokens = encoder.encode(text);
-
-    if (tokens.length <= maxTokens) {
-      return text;
-    }
-
-    let truncatedTokens: Uint32Array;
-    const ellipsis = '...';
-
-    switch (strategy) {
-      case 'start':
-        truncatedTokens = tokens.slice(0, maxTokens);
-        return encoder.decode(truncatedTokens) + ellipsis;
-      case 'end':
-        truncatedTokens = tokens.slice(tokens.length - maxTokens);
-        return ellipsis + encoder.decode(truncatedTokens);
-      case 'middle': {
-        const half = Math.floor(maxTokens / 2);
-        const head = tokens.slice(0, half);
-        const tail = tokens.slice(tokens.length - (maxTokens - half));
-        return encoder.decode(head) + ellipsis + encoder.decode(tail);
-      }
-      default:
-        truncatedTokens = tokens.slice(0, maxTokens);
-        return encoder.decode(truncatedTokens) + ellipsis;
-    }
-  }
-
   public static cleanup(): void {
     for (const encoder of this.encoderCache.values()) {
       encoder.free();
