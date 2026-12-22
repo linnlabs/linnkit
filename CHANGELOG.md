@@ -14,6 +14,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+---
+
+## [0.54.0] - 2026-12-22
+
 ### Added
 
 - After a successful call, `ContextUsageSnapshot.used_tokens` is the input reported by the provider (uncached, cache read and cache write) instead of the local estimate. The new optional `local_estimate_tokens` keeps the local estimate of the same prompt.
