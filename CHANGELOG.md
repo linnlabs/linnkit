@@ -16,6 +16,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [0.53.0] - 2026-12-22
+
+### Added
+
+- `createDefaultTokenizerPort({ estimateText })` lets a Host supply its own text estimate. The framework still accounts for message, tool-call and replay structure, so the Host does not need to reimplement `estimateMessage`.
+
+### Changed
+
+- `tiktoken` is now loaded on the first count for a configured encoding instead of when Linnkit is imported. Hosts that never use an encoding no longer load its WebAssembly module. Counts are unchanged. Bundlers no longer see a static `tiktoken/lite` import, so Hosts that use an encoding must keep the `tiktoken` package available at runtime.
+
+---
+
 ## [0.52.1] - 2026-12-21
 
 ### Changed

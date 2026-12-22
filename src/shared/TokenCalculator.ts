@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import type { get_encoding } from 'tiktoken';
-import { Tiktoken } from 'tiktoken/lite';
+import type { Tiktoken } from 'tiktoken/lite';
 import { z } from 'zod';
 import type { AssistantReplayPart } from '../contracts';
 import type { LlmRequestMessage } from '../ports';
@@ -10,6 +10,8 @@ import { Logger } from './logger';
 export type TokenEncodingName = Parameters<typeof get_encoding>[0];
 
 export interface TokenEstimateOptions {
+  /** Host 提供的正文估算。提供后不再使用 encoding 与 avgCharsPerToken，消息结构仍由框架统计。 */
+  estimateText?: (text: string) => number;
   /** 显式 tiktoken encoding 名称；模型到 encoding 的选择属于 Host。 */
   encoding?: string;
   /** tiktoken 不可用或未指定 encoding 时的字符/token 兜底比。 */
@@ -59,8 +61,10 @@ export class TokenCalculator {
 
     // 只加载已准入编码的官方词表。直接读取可让 JS 原文在 WASM 构造后释放，
     // 避免 require 的模块缓存与编码器同时长驻。按当前入口解析，兼容 ESM 和 CJS。
-    const resolve = createRequire(import.meta.url ?? __filename).resolve;
-    const file = resolve(`tiktoken/encoders/${encodingName}.json`);
+    // WASM 也在这里才加载：自带估算函数的 Host 不必安装或打包 tiktoken。
+    const load = createRequire(import.meta.url ?? __filename);
+    const { Tiktoken }: typeof import('tiktoken/lite') = load('tiktoken/lite');
+    const file = load.resolve(`tiktoken/encoders/${encodingName}.json`);
     const data = encoderData.parse(JSON.parse(readFileSync(file, 'utf8')));
     const encoder = new Tiktoken(data.bpe_ranks, data.special_tokens, data.pat_str);
     this.encoderCache.set(encodingName, encoder);
@@ -79,6 +83,7 @@ export class TokenCalculator {
 
   public static estimateTokens(text: string | null | undefined, options: TokenEstimateOptions = {}): number {
     if (!text) return 0;
+    if (options.estimateText) return options.estimateText(text);
 
     if (options.encoding) {
       try {

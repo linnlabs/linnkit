@@ -530,7 +530,8 @@ Host 仍必须让 `assistant_part_end.text` 与该 part 已发送的 `thought_de
 
 - linnkit **内置一个默认 tokenizer**（实现：`TokenCalculator` + `tiktoken@^1.0.22` 硬依赖）—— 只有 Host/AgentSpec 显式声明 `tokenEstimation.encoding` 时才调用对应 tiktoken encoding；未声明或 tiktoken 不可用时使用 `avgCharsPerToken` 粗估。Linnkit 不从模型名或 Provider 名猜 encoding。
 - runtime 统一通过 `tokenizer.estimateMessage(...)` 估算 message token，预算判断会同时计入基础 message overhead、canonical replay 中的 text/reasoning、tool call 参数 token 与 `tokenEstimation.toolCallOverhead`。存在 `assistant_replay_parts` 时，它与真实 Provider 请求一致，是 Assistant 内容的唯一估算来源，不重复计算投影 `content`。如果 `encoding` 不可用，才回退到 `avgCharsPerToken`。
-- Node 运行时使用 `tiktoken/lite` 的 WASM。首次请求某种编码时，同步读取该版本包内对应的官方 JSON 词表并构造编码器。重复估算复用编码器，加载多种编码会累积各自的 WASM 状态。打包时将整个 `tiktoken` 依赖留给 Node 解析，保留 lite WASM 与 encoders 目录。只保留原版 WASM 会使精确估算不可用。
+- 只需要粗略估算的 Host 可以给 `createDefaultTokenizerPort({ estimateText })` 提供一个正文估算函数。它替代 `encoding` 与 `avgCharsPerToken`；消息、工具调用和回放的结构开销仍由框架统计，不必重新实现 `estimateMessage`。这条路径不会加载 tiktoken。
+- Node 运行时使用 `tiktoken/lite` 的 WASM，首次按 encoding 计数时才加载，导入 linnkit 本身不需要它。首次请求某种编码时，同步读取该版本包内对应的官方 JSON 词表并构造编码器。重复估算复用编码器，加载多种编码会累积各自的 WASM 状态。打包时将整个 `tiktoken` 依赖留给 Node 解析，保留 lite WASM 与 encoders 目录。只保留原版 WASM 会使精确估算不可用。
 - 内置分词器只使用 tiktoken 自带词表。六种受支持编码的特殊词均以 `<|` 开头。普通文本直接使用同一词表的 `encode_ordinary`，含此前缀的输入由 `encode` 执行完整校验，遇到禁用词仍按原配置估算。升级词表或引入扩展特殊词时须重新核对该前缀。
 - `TokenizerPort` 的 `modelId` 参数只供 Host 自定义实现按显式 route 决策；内置 `DefaultTokenizerPort` 不解释它。需要 tiktoken 时必须声明准确 encoding，需要厂商 tokenizer 时由 Host 注入自己的 `TokenizerPort`。
 - 这个 tokenizer **仅用于 budget 决策**（"还能塞多少消息"），**不用于**计费——计费 token 数由 provider 返回的 `usage` 字段决定，host 自己消费。
@@ -550,13 +551,15 @@ Provider 处理前的预算和决策追踪使用当时的消息。处理完成�
 | host 用 GPT-3.5/4 + 默认 `cl100k_base` | 几乎精确（OpenAI tiktoken 就是这个）| ❌ 不需要 |
 | host 用 GPT-4o + `encoding: 'o200k_base'` | 几乎精确 | ❌ 不需要 |
 | host 对非 tiktoken 模型显式使用 `cl100k_base` 近似 | ±10-30% 偏差 | 近似估算不能保证与 Provider 一致；响应预留也不能代替准确计量 |
-| host 主要场景是中文 / CJK，且未声明 encoding | 字符/token 粗估 | ⚠️ 按语料调 `avgCharsPerToken`，或注入真实 tokenizer |
+| host 主要场景是中文 / CJK，且未声明 encoding | 字符/token 粗估 | ⚠️ 按语料调 `avgCharsPerToken`、用 `estimateText` 提供自己的估算，或注入真实 tokenizer |
 | host 自动化复杂任务（步骤多、工具链长，单次 run 几十万 token）| 默认估算累积偏差可能放大 | ⚠️ 考虑注入 `TokenizerPort`（已可用） |
 | host 严格按计费 token 数 = 预算 token 数（无安全垫）| 默认估算不够 | ❌ **必须**注入 `TokenizerPort`（已可用） |
 
 ### 9.4 用自定义 tokenizer 替换默认实现（`TokenizerPort` 注入）
 
 `TokenizerPort` 是**所有 tokenizer 的协议接口**——linnkit 默认 tokenizer (`DefaultTokenizerPort`) 实现它，host 想替换默认实现时也实现它即可。
+
+只想换掉“一段文字算多少”，用 `createDefaultTokenizerPort({ ...tokenEstimation, estimateText })` 即可，得到的 port 照常注入。需要按模型选择算法或改变消息结构开销时，才自己实现整个接口。
 
 **何时该替换默认 tokenizer**：如果你需要**真实**的 Anthropic / Gemini tokenizer（不接受 OpenAI 编码近似），或者你接的是 linnkit 不认识的私有模型，就实现 `TokenizerPort` 注入到装配链路。
 

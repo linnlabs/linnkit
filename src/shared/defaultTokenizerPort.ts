@@ -2,6 +2,13 @@ import type { LlmRequestMessage, TokenizerPort } from '../ports';
 import { TokenCalculator } from './TokenCalculator';
 
 export interface DefaultTokenizerPortConfig {
+  /**
+   * Host 自己的正文估算函数，返回非负整数。
+   *
+   * 提供后替代 encoding 与 avgCharsPerToken，也不会加载 tiktoken；消息、工具调用和回放片段的
+   * 结构开销仍由框架统计，Host 不必重复这份规则。
+   */
+  estimateText?: (text: string) => number;
   /** Host 显式选择的 tiktoken encoding 名；未提供时使用字符/token 粗估。 */
   encoding?: string;
   /** tiktoken 不可用或不指定 encoding 时的字符/token 兜底比。 */
@@ -22,18 +29,11 @@ export class DefaultTokenizerPort implements TokenizerPort {
   constructor(private readonly config: DefaultTokenizerPortConfig = {}) {}
 
   estimateText(text: string, _modelId?: string): number {
-    return TokenCalculator.estimateTokens(text, {
-      encoding: this.config.encoding,
-      avgCharsPerToken: this.config.avgCharsPerToken,
-    });
+    return TokenCalculator.estimateTokens(text, this.config);
   }
 
   estimateMessage(message: LlmRequestMessage, _modelId?: string): number {
-    return TokenCalculator.estimateMessageTokens(message, {
-      encoding: this.config.encoding,
-      avgCharsPerToken: this.config.avgCharsPerToken,
-      toolCallOverhead: this.config.toolCallOverhead,
-    });
+    return TokenCalculator.estimateMessageTokens(message, this.config);
   }
 
 }

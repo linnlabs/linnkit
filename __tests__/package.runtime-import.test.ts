@@ -12,7 +12,7 @@
  *   3. 纯类型入口 (contracts / ports) 一直能 import
  *   4. testkit 的 ESM 入口可被 Vitest 4 在普通 Node 中解析，CJS 入口仍按 Vitest 合同拒绝；
  *      生产代码禁用 testkit 由 AGENT-GUARD-10 守护，不依赖上游包的偶然 import 行为
- *   5. dist 文件里 tiktoken 必须以 require/import external 模式出现，不能 inline；
+ *   5. dist 文件里 tiktoken 不能 inline，也不能随入口静态加载，只在首次精确计数时读取；
  *      并且 dist 不能含 tiktoken_bg.wasm 资源路径字符串
  *
  * 必须用子进程而不是 vitest 内联 await import：vitest 上下文有 paths alias
@@ -257,15 +257,11 @@ describe('package.runtime-import — dist 子入口隔离 import 烟雾测试', 
     ] as const;
 
     it.each(TIKTOKEN_USERS)(
-      '%s 必须以 external 形式 require/import "tiktoken/lite"（不能 inline）',
+      '%s 只在首次精确计数时加载 "tiktoken/lite"（不能 inline，也不能随入口加载）',
       async (rel) => {
         const content = await readDistributionGraph(rel);
-        const isCjs = rel.endsWith('.cjs');
-        if (isCjs) {
-          expect(content).toMatch(/require\(["']tiktoken\/lite["']\)/);
-        } else {
-          expect(content).toMatch(/from\s*["']tiktoken\/lite["']/);
-        }
+        expect(content).toMatch(/load\(["']tiktoken\/lite["']\)/);
+        expect(content).not.toMatch(/(?:require\(|from\s*|import\s*)["']tiktoken/);
       }
     );
 

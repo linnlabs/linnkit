@@ -10,10 +10,11 @@ vi.mock('../logger', () => ({
   }),
 }));
 
-vi.mock('tiktoken/lite', () => ({
-  Tiktoken: vi.fn(function UnavailableEncoder() {
+// tiktoken 首次使用时才经 createRequire 加载，这里模拟它没有安装。
+vi.mock('node:module', () => ({
+  createRequire: () => {
     throw new Error('tiktoken unavailable');
-  }),
+  },
 }));
 
 describe('TokenCalculator fallback observability', () => {

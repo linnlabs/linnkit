@@ -144,6 +144,7 @@ linnkit 内置默认 tokenizer（`tiktoken` + 字节比兜底），用于在已�
 | 试用 / 默认行为够用 | 不动 |
 | GPT-4o 系 | `tokenEstimation: { encoding: 'o200k_base' }` |
 | 中文为主 | `tokenEstimation: { avgCharsPerToken: 1.7 }` |
+| 有自己的轻量估算，不想带 tiktoken 词表 | 注入 `createDefaultTokenizerPort({ estimateText })`（见 [`context-engineering.md §9.4`](./context-engineering.md)） |
 | 严格按真实 Claude/Gemini 计费做预算 | 注入自定义 `TokenizerPort`（见 [`context-engineering.md §9.4`](./context-engineering.md)） |
 
 linnkit **不**做：跨 provider 统一计费 token 数协议（不同模型口径不一样）。计费 token 走 provider `usage`。
